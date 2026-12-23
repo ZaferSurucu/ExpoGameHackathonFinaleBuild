@@ -15,4 +15,4 @@ Tarayıcıda çalışan ritimli şekil oyunu. Her şekil, şarkının ana melodi
 
 ## Deneme sürümü
 
-`deneme.html` yeni oynanışı açar (`<body data-song="plus">`): uzun nota, oklu şekil, hayalet, seri katmanları ve tam vuruş. Haritası `src/song.js` içindeki `PLUS` listesidir. `index.html` klasik şarkıyla kalır.
+`deneme.html` yeni oynanışı açar (`<body data-song="plus">`): uzun nota, oklu şekil, hayalet, seri katmanları ve tam vuruş. İki şarkısı var: kolay `EASY` ve zor `PLUS`, ikisi de `src/song.js` içinde. `index.html` klasik şarkıyla kalır.

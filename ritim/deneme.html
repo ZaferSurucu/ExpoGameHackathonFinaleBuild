@@ -17,7 +17,7 @@
 <div id="hud" hidden>
   <div id="bar"></div>
   <div class="num neon" id="l"><span id="score">0</span><small id="where"></small></div>
-  <div id="combo"><b id="streak">Seri 0</b><span id="layers"><i>Marakas</i><i>Arpej</i><i>İkinci ses</i><i>Koro</i></span><b id="perfect"></b></div>
+  <div id="combo"><b id="lives" hidden></b><b id="streak">Seri 0</b><span id="layers"><i>Marakas</i><i>Arpej</i><i>İkinci ses</i><i>Koro</i></span><b id="perfect"></b></div>
   <div class="num neon" id="rr"><span id="best">0</span><small id="bestLabel">Rekor</small></div>
   <button id="pauseBtn">Duraklat (Esc)</button>
   <div id="msg" class="neon" role="status"></div>
@@ -41,12 +41,14 @@
     <li><b>Tam vuruş</b> Tuşa tam vuruşta bas, iki kat puan al. Doğru şekildeysen aynı tuş da sayılır.</li>
   </ul>
   <div class="pair">
+    <button data-pick="easy" aria-pressed="false">Gün Işığı<span>Kolay, 110 BPM</span></button>
+    <button data-pick="plus" aria-pressed="false">Gece Koşusu<span>Zor, 150 BPM</span></button>
+  </div>
+  <div class="pair">
     <button id="hard" aria-pressed="true">Tek can<span>Bir hata, baştan</span></button>
     <button id="easy" aria-pressed="false">Antrenman<span>Hatada devam eder</span></button>
   </div>
-  <div id="sections" hidden role="group" aria-label="Başlangıç bölümü">
-    <button data-from="" aria-pressed="true">Baştan</button><button data-from="a3" aria-pressed="false">Hızlanma</button><button data-from="drop" aria-pressed="false">Patlama</button><button data-from="brk" aria-pressed="false">Nefes</button><button data-from="c" aria-pressed="false">Taramalı</button><button data-from="drop2" aria-pressed="false">Son patlama</button>
-  </div>
+  <div id="sections" hidden role="group" aria-label="Başlangıç bölümü"></div>
   <button id="go" disabled>Yükleniyor</button>
   <div class="theme"><button id="prevT" aria-label="Önceki tema">←</button><span>Tema: <b id="tName"></b></span><button id="nextT" aria-label="Sonraki tema">→</button></div>
   <label for="offset"><span>Ses gecikmesi: <output id="offsetOut">0 ms</output></span>

@@ -273,6 +273,21 @@ export class Synth {
       if (s % 2 === 0) this.hat(bus, t, s % 4 ? 0.9 : 0.5);
       if ([0, 3, 6, 10, 12].includes(s)) this.bass(bus, t, root, s16 * 2);
       if (s === 0) this.pad(bus, t, up, bl, 1, 1500);
+    } else if (id === 'e1' || id === 'e4') {   // kolay şarkı: yumuşak ve seyrek
+      if (s === 0 || (id === 'e1' && s === 8)) this.kick(bus, t, 0.7);
+      if (s % 4 === 2) this.hat(bus, t, 0.5);
+      if (s === 0 || s === 10) this.bass(bus, t, root, s16 * 5, 0.65);
+      if (s === 0) { this.pad(bus, t, up, bl, 1.1, id === 'e4' ? 1300 : 850); if (bar.i === 0) this.crash(bus, t); }
+    } else if (id === 'e2' || id === 'e3' || id === 'e5') {
+      const top = id === 'e5';
+      if (beat) this.kick(bus, t, 0.85);
+      if (s % 8 === 4) this.snare(bus, t, top ? 0.8 : 0.55);
+      if (s % 4 === 2) this.hat(bus, t, 0.8, top || id === 'e3');
+      if ([0, 3, 6, 10, 14].includes(s)) this.bass(bus, t, root + (top && s === 14 ? 12 : 0), s16 * 2.2, 0.85);
+      // Akorlar vuruş aralarında kısa kısa basılır.
+      if ([2, 6, 9, 14].includes(s)) this.pad(bus, t, up, s16 * 1.6, top ? 1.7 : 1.2, top ? 2600 : 1700);
+      if (s === 0 && bar.i % 4 === 0 && (top || bar.i === 0)) this.crash(bus, t);
+      if (bar.last && s >= 12) this.snare(bus, t, 0.3 + (s - 12) * 0.1);
     } else if (id === 'end' && bar.i === 0 && s === 0) {
       this.kick(bus, t); this.crash(bus, t);
       this.pad(bus, t, [root, ...up], bl, 1.4, 1400);

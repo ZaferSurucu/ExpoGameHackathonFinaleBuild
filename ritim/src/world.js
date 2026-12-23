@@ -8,7 +8,7 @@ import { OutputPass } from '../vendor/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from '../vendor/jsm/postprocessing/ShaderPass.js';
 import { THEMES } from './themes.js';
 
-export const LANE_W = 3, SPEED = 42;
+export const LANE_W = 3;
 const FADE_FROM = 0.85, FADE_TO = 0.6;   // hayaletin görünmez oluşu (varışa kalan sn)
 const GATES = 20, BITS = 220;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -21,7 +21,9 @@ export class World {
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 260);
     this.quality = Math.min(devicePixelRatio || 1, 1.5);
     this.bit = Array.from({ length: BITS }, () => ({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3() }));
-    this.bitAt = 0; this.punch = 0; this.perfect = 0; this.hop = 0; this.hopDir = 0; this.shape = 0; this.x = 0; this.slow = this.seen = 0;
+    this.bitAt = 0; this.punch = 0; this.perfect = 0; this.hop = 0; this.hopDir = 0;
+    this.speed = 42;                     // birim/sn, şarkıya göre değişir
+    this.shape = 0; this.x = 0; this.slow = this.seen = 0;
     addEventListener('resize', () => this.resize());
   }
 
@@ -184,7 +186,7 @@ export class World {
     if (n.path.length || n.end > n.t) { n.tail = this.tail(n); this.root.add(n.tail); }
   }
   tail(n) {
-    const pts = [], add = (t, lane) => pts.push(new THREE.Vector3((lane - 1) * LANE_W, 0.75, -(t - n.t) * SPEED));
+    const pts = [], add = (t, lane) => pts.push(new THREE.Vector3((lane - 1) * LANE_W, 0.75, -(t - n.t) * this.speed));
     let l = n.lane; add(n.t, l);
     for (const p of n.path) { if (p.lane !== l) { add(p.t - 0.09, l); add(p.t + 0.03, p.lane); l = p.lane; } }
     add(n.end - 0.06, l);
@@ -275,18 +277,18 @@ export class World {
     for (const g of this.gates) g.visible = false;
     for (const b of beats) {
       const g = this.gates[((b.n % GATES) + GATES) % GATES];
-      g.visible = true; g.position.z = -(b.t - t) * SPEED;
+      g.visible = true; g.position.z = -(b.t - t) * this.speed;
       g.userData.tint?.(b, pulse);
     }
     for (const n of live) {
-      if (n.tail) n.tail.position.z = -(n.t - t) * SPEED;
+      if (n.tail) n.tail.position.z = -(n.t - t) * this.speed;
       if (!n.mesh) continue;
       if (n.ghost) {
         const a = n.shown ? 1 : Math.min(1, Math.max(0, (n.t - t - FADE_TO) / (FADE_FROM - FADE_TO)));
         n.mesh.material.opacity = a; n.mesh.visible = a > 0.01;
         n.mesh.children.forEach((c) => { c.visible = a > 0.95; });
       }
-      const z = -(n.t - t) * SPEED, far = Math.min(1, Math.max(0, -z / 80));
+      const z = -(n.t - t) * this.speed, far = Math.min(1, Math.max(0, -z / 80));
       n.mesh.position.set((n.lane - 1) * LANE_W, 1.2 + far * 0.6, z);
       // Uzaktaki şekil biraz büyütülür ki yalnız rengi değil biçimi de okunsun.
       n.mesh.scale.setScalar(1 + far * 0.75);
@@ -297,7 +299,7 @@ export class World {
         n.sign.scale.setScalar(k * 0.9);
       }
     }
-    this.updateTheme?.(t, pulse, t * SPEED);
+    this.updateTheme?.(t, pulse, t * this.speed);
     this.camera.position.set(this.x * 0.22, 5.3, 8.2 - pulse * 0.18);
     this.camera.lookAt(this.x * 0.12, 1.2, -10);
     if (this.post) this.post.uniforms.time.value = t;

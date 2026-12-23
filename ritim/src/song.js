@@ -7,8 +7,6 @@
 //   büyük harf = hayalet, yaklaşınca görünmez olur (K, R, P)
 
 export const SHAPES = ['k', 'r', 'p'];
-export const BASE_BPM = 150;
-export const BPM_PER_LAP = 10;
 
 const S = (id, name, chords, bars) => ({ id, name, chords, bars });
 
@@ -107,6 +105,7 @@ const CLASSIC = [
   ]),
 ];
 
+const PENTA = [67, 69, 72, 74, 76, 79, 81, 84, 86, 88];   // do majör pentatonik
 const SCALE = [69, 71, 72, 74, 76, 77, 79, 81, 83, 84];
 const laneOf = (deg) => (deg <= 2 ? 0 : deg <= 5 ? 1 : 2);
 
@@ -203,31 +202,96 @@ const PLUS = [
   S('end', 'Bitiş', 'Am Am', ['k0 - -4 - -7 - - .', '. . . . . . . .']),
 ];
 
+// Kolay şarkı. Kural: başta her adımda ya koridor ya şekil değişir, ikisi birden ancak
+// doruktan itibaren ve en az bir vuruş arayla. Arka arkaya hızlı seri yok, ilk turda hayalet yok.
+const EASY = [
+  S('intro', 'Giriş', 'C G', ['. . . . . . . .', '. . . . . . . .']),
+  S('e1', 'Başlangıç', 'C Am F G C Am F G', [
+    'k4 . . . k4 . . .',
+    'k4 . . . k6 . . .',
+    'k6 . . . r6 . . .',
+    'r5 . . . r3 . . .',
+    'r4 . . . p4 . . .',
+    'p4 . . . p2 . . .',
+    'p1 . . . k1 . . .',
+    'k3 . . . k5 . . .',
+  ]),
+  S('e2', 'Yürüyüş', 'C Am F G C Am F G', [
+    'k4 - - . k2 . . .',
+    'k1 . . . r1 . r2 .',
+    'r2 - - - . . r1 .',
+    'r3 . . . p3 . p5 .',
+    'p5 - - . p7 . . .',
+    'p6 . . . k6 . k7 .',
+    'k6 - - -4 - . . .',
+    'k3 . k5 . r5 . . .',
+  ]),
+  S('e3', 'Akış', 'Am F C G Am F C G', [
+    'r4 . r6 . r4 . . .',
+    'p4 . p6 . p7 . . .',
+    'p7 . p5 . k5 . . .',
+    'k3 . k0 . k3 . . .',
+    'k4 . r4 . r6 . . .',
+    'r6 - - - . . r6 .',
+    'p7 . . p5 . . p4 .',
+    'p3 . p5 . k5 . . .',
+  ]),
+  S('e4', 'Köprü', 'F G Am C', [
+    'k2 - - - -4 - . .',
+    'r5 - - - -8 - . .',
+    'p7 - - - -4 - . .',
+    'p4 . . . k4 . . .',
+  ]),
+  S('e5', 'Doruk', 'C G Am F C G Am F C G Am F', [
+    'k4 . k7 . r7 . r5 .',
+    'r5 . r3 . p3 . . .',
+    'p4 . p6 . k6 . k7 .',
+    'k6 - - . r6 . . .',
+    'r4 r4 . r7 . . p7 .',
+    'p8 . p5 . k5 . . .',
+    'k4 . r6 . r7 . p7 .',
+    'p6 - - -4 - . . .',
+    'k4 . k2 . r2 . r4 .',
+    'r5 . p5 . p8 . . .',
+    'p7 . k7 . k6 . r6 .',
+    'r6 - - - . . r7 .',
+  ]),
+  S('end', 'Bitiş', 'C C', ['k7 - -5 - -2 - - .', '. . . . . . . .']),
+];
+
 // Oklu şekiller: melodi yükseliyorsa yukarı, alçalıyorsa aşağı. Bölüm başına sıklık.
 const ARROWS = { a3: 0.75, drop: 0.9, brk: 0.5, c: 0.9, build: 0.5, drop2: 0.9 };
 
-const toBars = (sections) => sections.flatMap((sec, si) => {
+const toBars = (sections, scale = SCALE) => sections.flatMap((sec, si) => {
   const chords = sec.chords.split(' ');
   return sec.bars.map((src, i) => ({
     sec, si, i, last: i === sec.bars.length - 1, chord: chords[i],
     cells: src.split(' ').map((c) => {
       if (c === '.') return null;
-      const deg = c.length > 1 ? +c[1] : null, tone = deg == null ? null : { midi: SCALE[deg], lane: laneOf(deg) };
+      const deg = c.length > 1 ? +c[1] : null, tone = deg == null ? null : { midi: scale[deg], lane: laneOf(deg) };
       return c[0] === '-' ? { hold: true, tone } : { shape: SHAPES.indexOf(c[0].toLowerCase()), ghost: c[0] < 'a', ...tone };
     }),
   }));
 });
 
-export const SONGS = { classic: toBars(CLASSIC), plus: toBars(PLUS) };
-SONGS.plus.mix = true;
+// early/late: yakalama payı, approach: şeklin görünmesinden varışına kadar geçen süre (sn).
+const HARD_RULES = { bpm: 150, perLap: 10, speed: 42, approach: 1.9, early: 0.07, late: 0.08, lives: 1 };
+export const SONGS = {
+  classic: { ...HARD_RULES, bars: toBars(CLASSIC), starts: [] },
+  plus: { ...HARD_RULES, bars: toBars(PLUS), mix: true, arrows: ARROWS, ghosts: 1, starts: ['a3', 'drop', 'brk', 'c', 'drop2'] },
+  easy: {
+    bpm: 110, perLap: 6, speed: 33, approach: 2.7, early: 0.11, late: 0.13, lives: 3,
+    bars: toBars(EASY, PENTA), mix: true, arrows: { e3: 0.15, e5: 0.3 }, ghosts: 0.5, starts: ['e2', 'e3', 'e4', 'e5'],
+  },
+};
 
 // İkinci turdan itibaren hayaletler şarkının her yerine yayılır ve turla birlikte artar.
 // Yeri her turda değişir, ama yanındaki notalara yakınsa ya da üst üste üçüncüyse konmaz.
 const ROOM = 0.28;
 // Notanın şarkıdaki yerine bağlı zar: aynı turda hep aynı sonuç, bölümden başlayınca da.
 const dice = (i, lap, salt) => { const h = Math.sin(i * 12.9898 + lap * 78.233 + salt) * 43758.5453; return h - Math.floor(h); };
-function scatterGhosts(notes, lap) {
-  const chance = Math.min(0.4, 0.14 + lap * 0.08);
+function scatterGhosts(notes, lap, rate) {
+  const chance = rate * Math.min(0.4, 0.14 + lap * 0.08);
   notes.forEach((n, i) => {
     const before = notes[i - 1], after = notes[i + 1];
     if (n.end > n.t || !before || !after || n.t - before.end < ROOM || after.t - n.t < ROOM) return;
@@ -239,27 +303,27 @@ function scatterGhosts(notes, lap) {
 // Yukarı/aşağı, koridor değiştiren elle basılır. Bu yüzden ok yalnızca o elin
 // boş olduğu yere konur: komşu notayla aynı koridorda ya da arada koridor değiştirecek kadar vakit var.
 const roomy = (lanes, gap, beat) => lanes === 0 || gap >= beat * (Math.abs(lanes) === 1 ? 0.95 : 1.45);
-function placeArrows(notes, lap, beat) {
+function placeArrows(notes, lap, beat, rates) {
   notes.forEach((n, i) => {
     const before = notes[i - 1], after = notes[i + 1];
     if (!before || !after || n.ghost || n.end > n.t) return;
     const gap = n.t - before.end, room = after.t - n.t;
     if (gap < ROOM || room < ROOM || (before.arrow && gap < beat * 1.4)) return;
     if (!roomy(laneAt(before, before.end) - n.lane, gap, beat) || !roomy(after.lane - n.lane, room, beat)) return;
-    const chance = (ARROWS[n.sec] ?? 0) + (lap ? 0.25 : 0);
+    const chance = (rates[n.sec] ?? 0) + (lap ? 0.25 : 0);
     if ((n.sec === 'build' && !lap && n.first) || dice(n.key, lap, 5.7) >= chance) return;
     const from = before.path.at(-1)?.midi ?? before.midi;
     n.arrow = n.midi === from ? (n.down ? -1 : 1) : n.midi > from ? 1 : -1;
   });
 }
 
-export const lapBpm = (lap) => BASE_BPM + lap * BPM_PER_LAP;
+export const lapBpm = (song, lap) => song.bpm + lap * song.perLap;
 
 // Bir turu gerçek zamana döker. Her yeni tur daha hızlıdır ve şekiller kayar,
 // yani ezberlenen koridorlar kalır ama tuşlar değişir.
 // fromBar > 0 ise önüne bir ölçülük giriş konur.
-export function buildLap(all, lap, t0, fromBar = 0) {
-  const s16 = 60 / lapBpm(lap) / 4, bl = s16 * 16;
+export function buildLap(song, lap, t0, fromBar = 0) {
+  const all = song.bars, s16 = 60 / lapBpm(song, lap) / 4, bl = s16 * 16;
   const bars = fromBar > 1 ? [all[1], ...all.slice(fromBar)] : all.slice(fromBar);
   const steps = [], notes = [], beats = [];
   let held = null;
@@ -280,7 +344,7 @@ export function buildLap(all, lap, t0, fromBar = 0) {
       steps.push({ t, s, s16, bar, note });
     }
   });
-  if (all.mix) { if (lap) scatterGhosts(notes, lap); placeArrows(notes, lap, s16 * 4); }
+  if (song.mix) { if (lap) scatterGhosts(notes, lap, song.ghosts); placeArrows(notes, lap, s16 * 4, song.arrows); }
   return { lap, t0, end: t0 + bars.length * bl, steps, notes, beats, fullStart: t0 - (all.length - bars.length) * bl };
 }
 

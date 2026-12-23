@@ -59,7 +59,7 @@ const steps = (...v) => {
 };
 
 /* ---------- dünyalar ---------- */
-const HUE = { intro: 0.5, a1: 0.5, a2: 0.45, build: 0.08, drop: 0.36, brk: 0.55, c: 0.07, drop2: 0.0, end: 0.5, a3: 0.6 };
+const HUE = { intro: 0.5, a1: 0.5, a2: 0.45, build: 0.08, drop: 0.36, brk: 0.55, c: 0.07, drop2: 0.0, end: 0.5, a3: 0.6, e1: 0.5, e2: 0.45, e3: 0.4, e4: 0.6, e5: 0.08 };
 const neon = {
   id: 'neon', name: 'Neon Tünel', line: 'Şu an oynadığın görünüm.',
   bg: 0x040207, fog: [45, 125], colors: [0xff4fe0, 0xf2f53a, 0x4a6bff], glows: true,
