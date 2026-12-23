@@ -1,0 +1,17 @@
+#menu>div{max-width:470px;gap:14px}
+#menu h1{font-size:clamp(38px,5vw,62px)}
+.new{list-style:none;margin:0;padding:0;display:grid;gap:5px;font-size:15.5px;line-height:1.38}
+.new b{color:var(--accent)}
+#sections{display:flex;flex-wrap:wrap;gap:7px}
+#sections button{font-size:15px;padding:6px 12px;min-height:44px}
+#sections [aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.theme{display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:center}
+#combo{position:absolute;left:12px;top:122px;display:grid;gap:7px;justify-items:start;padding:8px 14px;border-radius:12px;background:var(--plate,transparent);font-size:15px}
+#combo b{font-weight:600;font-size:18px}
+#combo span{display:grid;gap:3px}
+#combo i{font-style:normal;color:var(--dim);opacity:.55}
+#combo i.on{color:var(--ink);opacity:1;font-weight:600}
+#combo i.on::before{content:"+ "}
+#perfect{transform-origin:left}
+@media(max-width:700px){#combo{top:104px;font-size:13px}#combo span{display:none}}
+@media(max-height:700px){#menu>div{gap:9px}#menu label{display:none}.new{font-size:14px}}

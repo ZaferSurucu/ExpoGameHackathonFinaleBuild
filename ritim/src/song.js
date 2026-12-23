@@ -3,6 +3,9 @@
 //   rakam  = la minör dizisinde derece (0 = A4, 7 = A5)
 // Koridor perdeden çıkar: pes notalar solda, tizler sağda.
 // Her ölçüde 8 sekizlik yuva var, "." boş demek.
+//   "-"    = önceki şekil sürer (uzun nota), "-7" = sürerken o dereceye kayar
+// Bölüm işaretleri: ghost = şekiller yaklaşınca görünmez olur,
+//   ask = her ölçü önce gösterilir, sonraki ölçüde görünmeden geri istenir.
 
 export const SHAPES = ['k', 'r', 'p'];
 export const BASE_BPM = 150;
@@ -10,7 +13,7 @@ export const BPM_PER_LAP = 10;
 
 const S = (id, name, chords, bars) => ({ id, name, chords, bars });
 
-export const SECTIONS = [
+const CLASSIC = [
   S('intro', 'Giriş', 'Am G', [
     '. . . . . . . .',
     '. . . . . . . .',
@@ -108,35 +111,79 @@ export const SECTIONS = [
 const SCALE = [69, 71, 72, 74, 76, 77, 79, 81, 83, 84];
 const laneOf = (deg) => (deg <= 2 ? 0 : deg <= 5 ? 1 : 2);
 
-export const BARS = SECTIONS.flatMap((sec, si) => {
+const get = (id, nth = 0) => CLASSIC.filter((x) => x.id === id)[nth];
+
+// Deneme sürümü: her bölüme tek bir yenilik.
+const PLUS = [
+  get('intro'), get('a1'), get('a2'),
+  S('uzun', 'Uzun notalar', 'Am F C G Am F G Am', [
+    'p4 - - - . r7 . p7',
+    'p5 - -7 - . k9 . k5',
+    'k2 - -4 - -6 - . p6',
+    'r8 - - -6 . k3 . p3',
+    'p0 - -4 - -7 - -4 .',
+    'k5 - - . r7 - - .',
+    'p8 - -3 - -1 - . k1',
+    'r0 - -4 - -7 - . .',
+  ]),
+  get('build'), get('drop'),
+  { ...get('brk'), name: 'Hayalet', ghost: true },
+  get('c'),
+  S('soru', 'Soru-cevap', 'Am Am C C F F G G', [
+    'k0 . r4 . p7 . . .',
+    'r7 . k4 . p1 . r4 .',
+    'p7 . p4 . k7 . r2 .',
+    'k4 . r0 . r7 . k7 k4',
+  ].flatMap((b) => [b, b])),
+  get('build', 1), get('drop2'),
+  S('end', 'Bitiş', 'Am Am', ['k0 - -4 - -7 - - .', '. . . . . . . .']),
+];
+PLUS.find((x) => x.id === 'soru').ask = true;
+
+const toBars = (sections) => sections.flatMap((sec, si) => {
   const chords = sec.chords.split(' ');
   return sec.bars.map((src, i) => ({
     sec, si, i, last: i === sec.bars.length - 1, chord: chords[i],
-    cells: src.split(' ').map((c) => c === '.' ? null
-      : { shape: SHAPES.indexOf(c[0]), midi: SCALE[+c[1]], lane: laneOf(+c[1]) }),
+    ask: !!sec.ask && i % 2 === 0, blind: !!sec.ask && i % 2 === 1,
+    cells: src.split(' ').map((c) => {
+      if (c === '.') return null;
+      const deg = c.length > 1 ? +c[1] : null, tone = deg == null ? null : { midi: SCALE[deg], lane: laneOf(deg) };
+      return c[0] === '-' ? { hold: true, tone } : { shape: SHAPES.indexOf(c[0]), ...tone };
+    }),
   }));
 });
+
+export const SONGS = { classic: toBars(CLASSIC), plus: toBars(PLUS) };
 
 export const lapBpm = (lap) => BASE_BPM + lap * BPM_PER_LAP;
 
 // Bir turu gerçek zamana döker. Her yeni tur daha hızlıdır ve şekiller kayar,
 // yani ezberlenen koridorlar kalır ama tuşlar değişir.
-export function buildLap(lap, t0, fromBar = 0) {
-  const s16 = 60 / lapBpm(lap) / 4;
-  const steps = [], notes = [], beats = [];
-  BARS.slice(fromBar).forEach((bar, bi) => {
+// fromBar > 0 ise önüne bir ölçülük giriş konur.
+export function buildLap(all, lap, t0, fromBar = 0) {
+  const s16 = 60 / lapBpm(lap) / 4, bl = s16 * 16;
+  const bars = fromBar > 1 ? [all[1], ...all.slice(fromBar)] : all.slice(fromBar);
+  const steps = [], notes = [], beats = [], asks = [];
+  let held = null;
+  bars.forEach((bar, bi) => {
     for (let s = 0; s < 16; s++) {
       const t = t0 + (bi * 16 + s) * s16;
       let note = null;
       const cell = s % 2 === 0 && bar.cells[s / 2];
-      if (cell) {
-        note = { t, lane: cell.lane, midi: cell.midi, shape: (cell.shape + lap) % 3 };
-        notes.push(note);
+      if (cell?.hold) {
+        held.end = t + s16 * 2; held.ticks.push(t);
+        if (cell.tone) held.path.push({ t, ...cell.tone });
+      } else if (cell) {
+        note = { t, end: t, lane: cell.lane, midi: cell.midi, shape: (cell.shape + lap) % 3, path: [], ticks: [], ghost: !!bar.sec.ghost, blind: bar.blind };
+        if (bar.ask) asks.push(Object.assign(note, { until: t0 + (bi + 1) * bl - s16, order: asks.length && asks.at(-1).bar === bi ? asks.at(-1).order + 1 : 0, bar: bi }));
+        else notes.push(note);
+        held = note;
       }
       if (s % 4 === 0) beats.push({ t, down: s === 0, sec: bar.sec.id });
       steps.push({ t, s, s16, bar, note });
     }
   });
-  const end = t0 + (BARS.length - fromBar) * 16 * s16;
-  return { lap, t0, end, steps, notes, beats, fullStart: t0 - fromBar * 16 * s16 };
+  return { lap, t0, end: t0 + bars.length * bl, steps, notes, beats, asks, fullStart: t0 - (all.length - bars.length) * bl };
 }
+
+export const laneAt = (n, t) => { let l = n.lane; for (const p of n.path) if (p.t <= t) l = p.lane; return l; };

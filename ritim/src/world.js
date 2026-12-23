@@ -9,17 +9,19 @@ import { ShaderPass } from '../vendor/jsm/postprocessing/ShaderPass.js';
 import { THEMES } from './themes.js';
 
 export const LANE_W = 3, SPEED = 42;
+const FADE_FROM = 0.85, FADE_TO = 0.6;   // hayaletin görünmez oluşu (varışa kalan sn)
 const GATES = 20, BITS = 220;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export class World {
   constructor(canvas) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.renderer.localClippingEnabled = true;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 260);
     this.quality = Math.min(devicePixelRatio || 1, 1.5);
     this.bit = Array.from({ length: BITS }, () => ({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3() }));
-    this.bitAt = 0; this.punch = 0; this.shape = 0; this.x = 0; this.slow = this.seen = 0;
+    this.bitAt = 0; this.punch = 0; this.perfect = 0; this.shape = 0; this.x = 0; this.slow = this.seen = 0;
     addEventListener('resize', () => this.resize());
   }
 
@@ -39,7 +41,12 @@ export class World {
     this.targets = shapeTargets(T.seg ?? 14, T.round ?? 0);
     this.geos = [0, 1, 2].map((i) => this.geometry(i));
     this.mats = this.colors.map((c) => T.material(c));
-    this.pool = [[], [], []];
+    this.pool = [[], [], []]; this.ghosts = [[], [], []]; this.blinds = []; this.asked = [];
+    // Kuyruk oyuncunun önünde biter: yakalanan kısmı kesilir.
+    const front = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 0)];
+    this.tailMats = this.colors.map((c) => Object.assign(T.material(c), { clippingPlanes: front }));
+    this.blindGeo = new THREE.BoxGeometry(LANE_W * 3, 0.16, 0.45);
+    this.blindMat = new THREE.MeshBasicMaterial({ color: T.track.line });
     this.shadowGeo = new THREE.CircleGeometry(0.95, 24).rotateX(-Math.PI / 2);
     this.shadowMat = new THREE.MeshBasicMaterial({ color: T.shadow ?? 0, transparent: true, opacity: 0.28, depthWrite: false });
     this.lineMat = T.outline ? new THREE.MeshBasicMaterial({ color: T.outline, side: THREE.BackSide }) : null;
@@ -82,7 +89,8 @@ export class World {
       o.dispose?.();
     };
     this.root.traverse(drop);
-    this.pool.flat().forEach((m) => m.traverse(drop));
+    [...this.pool, ...this.ghosts, this.blinds].flat().forEach((m) => m.traverse(drop));
+    this.tailMats.forEach((m) => m.dispose());
     this.composer.passes.forEach((p) => p.dispose?.());
     this.composer.dispose();
   }
@@ -156,10 +164,52 @@ export class World {
     const m = this.pool[i].pop() || this.dress(this.geos[i], this.mats[i]);
     m.scale.setScalar(1); this.root.add(m); return m;
   }
+  // Notanın türüne göre görüntüsü: şekil, hayalet ya da kimliği gizli çizgi.
+  spawn(n) {
+    if (n.blind) n.mesh = this.blinds.pop() || new THREE.Mesh(this.blindGeo, this.blindMat);
+    else if (n.ghost) {
+      n.mesh = this.ghosts[n.shape].pop() || this.dress(this.geos[n.shape], this.theme.material(this.colors[n.shape]));
+      n.mesh.material.transparent = true;
+    } else n.mesh = this.take(n.shape);
+    this.root.add(n.mesh);
+    if (n.path.length || n.end > n.t) { n.tail = this.tail(n); this.root.add(n.tail); }
+  }
+  tail(n) {
+    const pts = [], add = (t, lane) => pts.push(new THREE.Vector3((lane - 1) * LANE_W, 0.75, -(t - n.t) * SPEED));
+    let l = n.lane; add(n.t, l);
+    for (const p of n.path) { if (p.lane !== l) { add(p.t - 0.09, l); add(p.t + 0.03, p.lane); l = p.lane; } }
+    add(n.end - 0.06, l);
+    const path = new THREE.CurvePath();
+    for (let i = 1; i < pts.length; i++) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
+    return new THREE.Mesh(new THREE.TubeGeometry(path, Math.ceil((n.end - n.t) * 60), 0.42, 8), this.tailMats[n.shape]);
+  }
+  // Kaçan gizli notanın gerçekte ne olduğunu göster.
+  reveal(n) {
+    if (!n.blind) { if (n.mesh) n.shown = true; return; }
+    this.free(n); n.blind = false; n.ghost = false; n.mesh = this.take(n.shape);
+  }
+  dropTail(n) {
+    if (!n.tail) return;
+    this.root.remove(n.tail); n.tail.geometry.dispose(); n.tail = null;
+  }
   free(note) {
     if (!note.mesh) return;
-    this.root.remove(note.mesh); this.pool[note.shape].push(note.mesh); note.mesh = null;
+    this.root.remove(note.mesh);
+    (note.blind ? this.blinds : (note.ghost ? this.ghosts : this.pool)[note.shape]).push(note.mesh);
+    note.mesh = null;
   }
+  // Soru: çalınan notalar yolun üstünde sırayla belirir, en yakındaki ilk sıradakidir.
+  drawAsks(asks, t) {
+    this.asked = this.asked.filter((n) => { if (asks.includes(n) && this.root === n.root) return true; this.free(n); return false; });
+    for (const n of asks) {
+      if (!n.mesh) { n.root = this.root; n.blind = n.ghost = false; n.mesh = this.take(n.shape); this.asked.push(n); }
+      const pop = Math.min(1, (t - n.t) / 0.08), out = Math.min(1, Math.max(0, (n.until - t) / 0.08));
+      n.mesh.position.set((n.lane - 1) * LANE_W, 1.5 + n.order * 0.35, -6 - n.order * 6.5);
+      n.mesh.scale.setScalar(Math.max(0.01, (1 + n.order * 0.2) * pop * out * (1 + 0.35 * Math.exp(-(t - n.t) * 9))));
+      n.mesh.rotation.y = 0;
+    }
+  }
+  clearAsks() { this.asked.forEach((n) => this.free(n)); this.asked = []; }
 
   morphTo(i) {
     const { position, normal } = this.player.geometry.attributes;
@@ -182,13 +232,15 @@ export class World {
     const ease = 1 - Math.exp(-dt * 28), c = player.material.color;
     c.lerp(this.colors[this.shape], ease);
     if (this.theme.glows) player.material.emissive.copy(c);
-    halo.material.color.copy(c); laneGlow.material.color.copy(c);
+    halo.material.color.copy(c).lerp(WHITE, this.perfect);
+    this.perfect *= Math.exp(-dt * 7);
+    laneGlow.material.color.copy(c);
     const x = (lane - 1) * LANE_W, dx = x - player.position.x;
     this.x = player.position.x += dx * ease;
     player.rotation.z = -dx * 0.13;
     this.punch *= Math.exp(-dt * 13);
     player.scale.set(1 + this.punch * 0.28, 1 - this.punch * 0.16, 1 + this.punch * 0.28);
-    halo.position.x = player.position.x; halo.scale.setScalar(1 + this.punch * 0.5);
+    halo.position.x = player.position.x; halo.scale.setScalar(1 + this.punch * 0.5 + this.perfect * 1.1);
     laneGlow.position.x += (x - laneGlow.position.x) * ease;
 
     this.bit.forEach((b, i) => {
@@ -225,7 +277,14 @@ export class World {
       g.userData.tint?.(b, pulse);
     }
     for (const n of live) {
+      if (n.tail) n.tail.position.z = -(n.t - t) * SPEED;
       if (!n.mesh) continue;
+      if (n.blind) { n.mesh.position.set(0, 0.1, -(n.t - t) * SPEED); continue; }
+      if (n.ghost) {
+        const a = n.shown ? 1 : Math.min(1, Math.max(0, (n.t - t - FADE_TO) / (FADE_FROM - FADE_TO)));
+        n.mesh.material.opacity = a; n.mesh.visible = a > 0.01;
+        n.mesh.children.forEach((c) => { c.visible = a > 0.95; });
+      }
       const z = -(n.t - t) * SPEED, far = Math.min(1, Math.max(0, -z / 80));
       n.mesh.position.set((n.lane - 1) * LANE_W, 1.2 + far * 0.6, z);
       // Uzaktaki şekil biraz büyütülür ki yalnız rengi değil biçimi de okunsun.
@@ -251,6 +310,7 @@ export class World {
   }
 }
 
+const WHITE = new THREE.Color(0xffffff);
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3();
 
 // Üç şekil aynı köşe sayısına sahip, bu yüzden biri diğerine akabiliyor.

@@ -135,34 +135,74 @@ export class Synth {
     n.start(t); n.stop(t + dur);
   }
 
+  // Uzun notada ses, kuyruk bitene kadar sürer ve kuyrukla birlikte kayar.
+  hold(peak, note, dest) {
+    const g = this.ctx.createGain(), { t, end } = note;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(peak, t + 0.008);
+    g.gain.linearRampToValueAtTime(peak * 0.72, t + 0.12);
+    g.gain.setValueAtTime(peak * 0.72, end - 0.07);
+    g.gain.linearRampToValueAtTime(0.0001, end + 0.03);
+    g.connect(dest); return g;
+  }
+  glide(param, note, k = 1) {
+    let f = hz(note.midi) * k;
+    for (const p of note.path) {
+      const to = hz(p.midi) * k;
+      param.setValueAtTime(f, p.t - 0.02); param.exponentialRampToValueAtTime(to, p.t + 0.05); f = to;
+    }
+  }
+
   // Şeklin sesi. Dönen gain ile kaçırılan nota susturulur.
-  note(bus, t, shape, midi) {
+  note(bus, note, level = 0) {
+    const { t, shape, midi } = note, long = note.end > t, len = note.end - t + 0.03;
     const g = this.ctx.createGain();
     g.connect(bus.lead);
+    const voice = (type, k, dest, d = 0) => {
+      const o = this.osc(type, hz(midi) * k, t, len, dest, d); this.glide(o.frequency, note, k); return o;
+    };
     if (shape === 0) {          // küp: kısa ve sert synth
       const f = this.ctx.createBiquadFilter();
       f.type = 'lowpass'; f.Q.value = 3;
       f.frequency.setValueAtTime(5200, t);
-      f.frequency.exponentialRampToValueAtTime(700, t + 0.2);
-      f.connect(this.env(t, 0.34, 0.28, g));
-      this.osc('square', hz(midi), t, 0.28, f);
-      this.osc('sawtooth', hz(midi - 12), t, 0.28, f, 6);
+      f.frequency.exponentialRampToValueAtTime(long ? 1800 : 700, t + 0.2);
+      f.connect(long ? this.hold(0.27, note, g) : this.env(t, 0.34, 0.28, g));
+      if (long) { voice('square', 1, f); voice('sawtooth', 0.5, f, 6); }
+      else { this.osc('square', hz(midi), t, 0.28, f); this.osc('sawtooth', hz(midi - 12), t, 0.28, f, 6); }
     } else if (shape === 1) {   // küre: çan
-      const e = this.env(t, 0.42, 0.6, g, 0.002);
-      const car = this.osc('sine', hz(midi), t, 0.6, e);
+      const e = long ? this.hold(0.34, note, g) : this.env(t, 0.42, 0.6, g, 0.002);
+      const car = long ? voice('sine', 1, e) : this.osc('sine', hz(midi), t, 0.6, e);
       const mg = this.env(t, hz(midi) * 2.4, 0.25, car.frequency, 0.001);
       this.osc('sine', hz(midi) * 3.5, t, 0.25, mg);
-      this.osc('sine', hz(midi + 12), t, 0.3, this.env(t, 0.13, 0.3, g));
+      if (long) voice('triangle', 2, this.hold(0.1, note, g));
+      else this.osc('sine', hz(midi + 12), t, 0.3, this.env(t, 0.13, 0.3, g));
     } else {                    // kapsül: kayarak giren geniş lead
       const f = this.ctx.createBiquadFilter();
       f.type = 'lowpass'; f.frequency.value = 3600;
-      f.connect(this.env(t, 0.24, 0.42, g, 0.006));
+      f.connect(long ? this.hold(0.2, note, g) : this.env(t, 0.24, 0.42, g, 0.006));
       for (const d of [-14, 0, 14]) {
+        if (long) { voice('sawtooth', 1, f, d); continue; }
         const o = this.osc('sawtooth', hz(midi - 2), t, 0.42, f, d);
         o.frequency.exponentialRampToValueAtTime(hz(midi), t + 0.045);
       }
     }
+    if (level >= 3 && !long) {  // serinin üçüncü katı: üstten ikinci ses
+      const up = note.chord.map((m) => { while (m < midi + 3) m += 12; return m; }).sort((a, b) => a - b)[0];
+      this.osc('triangle', hz(up), t, 0.3, this.env(t, 0.2, 0.3, g));
+    }
     return g;
+  }
+
+  // Seri uzadıkça şarkının üstüne binen katlar.
+  layers(bus, { t, s, s16, bar }, level) {
+    if (['intro', 'end'].includes(bar.sec.id)) return;
+    const up = CHORDS[bar.chord].slice(1);
+    if (level >= 1 && s % 2 === 1) this.hiss(t, 0.05, s % 4 === 3 ? 0.13 : 0.07, 'bandpass', 5200, bus.out, 1.6);
+    if (level >= 2) {
+      const e = this.env(t, 0.05, 0.11, bus.duck); e.connect(bus.send);
+      this.osc('triangle', hz(up[[0, 1, 2, 1][s % 4]] + (s % 8 < 4 ? 12 : 24)), t, 0.11, e);
+    }
+    if (level >= 4 && s === 0) this.pad(bus, t, up.map((m) => m + 12), s16 * 16, 0.75, 2600);
   }
 
   fail() {
@@ -173,10 +213,12 @@ export class Synth {
   }
 
   // Şarkının bir onaltılığını çalar.
-  step(bus, { t, s, s16, bar, note }) {
-    const id = bar.sec.id, ch = CHORDS[bar.chord], root = ch[0], up = ch.slice(1);
+  step(bus, st, level = 0) {
+    const { t, s, s16, bar, note } = st;
+    const id = bar.sec.id === 'uzun' ? 'a2' : bar.sec.id, ch = CHORDS[bar.chord], root = ch[0], up = ch.slice(1);
     const beat = s % 4 === 0, bl = s16 * 16;
-    if (note) note.gain = this.note(bus, t, note.shape, note.midi);
+    if (note) { note.chord = up; note.gain = this.note(bus, note, level); }
+    if (level) this.layers(bus, st, level);
 
     if (id === 'intro') {
       if (beat) this.kick(bus, t, 0.8);
@@ -222,6 +264,12 @@ export class Synth {
       if (s % 2 === 0) this.hat(bus, t, s % 4 ? 0.9 : 0.5);
       if ([0, 3, 6, 10, 12].includes(s)) this.bass(bus, t, root, s16 * 2);
       if (s === 0) this.pad(bus, t, up, bl, 1, 1500);
+    } else if (id === 'soru') {        // soru: neredeyse çıplak, cevap: ritim girer
+      if (beat) this.kick(bus, t, bar.ask ? 0.55 : 0.95);
+      if (bar.ask ? s % 8 === 4 : s % 4 === 2) this.hat(bus, t, 0.9, !bar.ask);
+      if (!bar.ask && s % 8 === 4) this.snare(bus, t, 0.85);
+      if (!bar.ask && !beat && s % 2 === 0) this.bass(bus, t, root, s16 * 1.8);
+      if (s === 0) this.pad(bus, t, up, bl, bar.ask ? 0.6 : 1, bar.ask ? 600 : 1500);
     } else if (id === 'end' && bar.i === 0 && s === 0) {
       this.kick(bus, t); this.crash(bus, t);
       this.pad(bus, t, [root, ...up], bl, 1.4, 1400);

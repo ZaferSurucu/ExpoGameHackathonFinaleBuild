@@ -12,3 +12,7 @@ Tarayıcıda çalışan ritimli şekil oyunu. Her şekil, şarkının ana melodi
 ## Tasarımlar
 
 `src/themes.js` içindeki her nesne bir dünyadır; `src/world.js` onu çizer. `designs.html` hepsini yan yana gösterir, `index.html` ise `<body data-theme="...">` içindeki dünyayı kullanır.
+
+## Deneme sürümü
+
+`deneme.html` yeni oynanışı açar (`<body data-song="plus">`): uzun nota, hayalet, soru-cevap, seri katmanları ve tam vuruş. Haritası `src/song.js` içindeki `PLUS` listesidir. `index.html` klasik şarkıyla kalır.

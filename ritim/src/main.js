@@ -1,17 +1,24 @@
-import { BARS, buildLap, lapBpm } from './song.js';
+import { SONGS, buildLap, lapBpm, laneAt } from './song.js';
 import { Synth } from './synth.js';
 import { World, LANE_W } from './world.js';
 
 const $ = (id) => document.getElementById(id);
 const NAMES = ['küp', 'küre', 'kapsül'];
+// Deneme sürümü (deneme.html) "plus" şarkısını, seriyi ve tam vuruşu açar.
+const PLUS = document.body.dataset.song === 'plus';
+const BARS = SONGS[PLUS ? 'plus' : 'classic'];
 const APPROACH = 1.9;
+const PERFECT = 0.05;                 // tam vuruş aralığı (sn, iki yana)
+const SLACK = 0.11;                   // kuyruk koridor değiştirirken tanınan pay (sn)
+const LAYERS = [[15, 'Marakas'], [40, 'Arpej'], [80, 'İkinci ses'], [140, 'Koro']];
 const EARLY = 0.07, LATE = 0.08;      // yakalama toleransı (sn)
 const LOOKAHEAD = 0.16;               // sesin önden planlanma süresi (sn)
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+const PREFIX = PLUS ? 'geon-ritim-plus-' : 'geon-ritim-';
 const store = {
-  get(k, d) { try { return JSON.parse(localStorage.getItem('geon-ritim-' + k)) ?? d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem('geon-ritim-' + k, JSON.stringify(v)); } catch { /* depolama kapalı */ } },
+  get(k, d) { try { return JSON.parse(localStorage.getItem(PREFIX + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(PREFIX + k, JSON.stringify(v)); } catch { /* depolama kapalı */ } },
 };
 
 let world;
@@ -53,13 +60,14 @@ function start(fromBar = 0) {
   clock = audioNow();
   state = 'play'; deadFor = 0; world.show(true);
   $('menu').hidden = $('paused').hidden = true; $('hud').hidden = false;
-  $('msg').textContent = ''; showScore(); paintKeys(); schedule();
+  say(''); turn = ''; setStreak(0); if (PLUS) $('perfect').textContent = '';
+  showScore(); paintKeys(); schedule();
   document.activeElement?.blur();
 }
 function newRun(t0, fromBar) {
-  const first = buildLap(0, t0, fromBar);
+  const first = buildLap(BARS, 0, t0, fromBar);
   first.beats.forEach((b, i) => { b.n = i; });
-  return { laps: [first], step: 0, stepLap: 0, live: [], spawn: 0, spawnLap: 0, score: 0, hit: 0, miss: 0 };
+  return { laps: [first], step: 0, stepLap: 0, live: [], spawn: 0, spawnLap: 0, score: 0, hit: 0, miss: 0, streak: 0, level: 0, perfect: 0 };
 }
 // Menünün arkasında oyun sessizce kendi kendine oynar.
 function demo(fromBar = 6) {
@@ -67,7 +75,8 @@ function demo(fromBar = 6) {
 }
 function dropRun() {
   if (!run) return;
-  run.live.forEach((n) => world.free(n));
+  run.live.forEach((n) => { world.free(n); world.dropTail(n); });
+  world.clearAsks();
   if (run.bus && !run.killed) { run.killed = true; synth.kill(run.bus); }
   run = null;
 }
@@ -87,8 +96,8 @@ function atEventTime(e, fn) {
 }
 
 function lapAt(i) {
-  while (run.laps.length <= i) { 
-    const p = run.laps.at(-1), l = buildLap(p.lap + 1, p.end, 1), n0 = p.beats.at(-1).n + 1;
+  while (run.laps.length <= i) {
+    const p = run.laps.at(-1), l = buildLap(BARS, p.lap + 1, p.end, 1), n0 = p.beats.at(-1).n + 1;
     l.beats.forEach((b, k) => { b.n = n0 + k; });
     run.laps.push(l);
   }
@@ -103,7 +112,7 @@ function schedule() {
     if (!st) { run.stepLap++; run.step = 0; continue; }
     if (st.t > until) break;
     // Sekme takıldıysa geçmişte kalan sesleri üst üste yığma.
-    if (st.t > ctx.currentTime - 0.05) synth.step(run.bus, st);
+    if (st.t > ctx.currentTime - 0.05) synth.step(run.bus, st, run.level);
     run.step++;
   }
 }
@@ -117,7 +126,36 @@ function sample() {
   for (const n of run.live) if (!n.done && now >= n.t - EARLY && now <= n.t + LATE && matches(n)) n.ok = true;
 }
 
+// Tuşa vuruş anında basmak "tam" sayılır. Şekil zaten doğruysa aynı tuşa basmak da olur,
+// ama art arda tuşlamak saymaz.
+const lastPress = {};
+function pressed(key) {
+  if (!PLUS || state !== 'play') return;
+  const now = audioNow() - inputLag, spam = now - (lastPress[key] ?? -9) < 0.15;
+  lastPress[key] = now;
+  if (spam) return;
+  const n = run.live.find((x) => Math.abs(now - x.t) <= PERFECT && !x.perfect && !x.missed && (x.done || matches(x)));
+  if (n) { n.perfect = true; if (n.done) perfect(); }
+}
+function perfect() {
+  run.perfect++; run.score += 10; world.perfect = 1;
+  $('perfect').textContent = `Tam vuruş ${run.perfect}`;
+  if (!calm) $('perfect').animate([{ scale: 1.25 }, { scale: 1 }], 180);
+  showScore();
+}
+function setStreak(v) {
+  run.streak = v;
+  const level = PLUS ? LAYERS.filter(([n]) => v >= n).length : 0;
+  if (!PLUS) return;
+  if (level > run.level) say(`+ ${LAYERS[level - 1][1]}`, 900);
+  run.level = level;
+  $('streak').textContent = `Seri ${v}`;
+  [...$('layers').children].forEach((e, i) => e.classList.toggle('on', i < level));
+}
+
 function autopilot() {
+  const h = run.live.find((x) => x.held);
+  if (h) setLane(laneAt(h, clock + 0.05));
   const n = run.live.find((x) => !x.done);
   if (!n || n.t - clock > 0.17) return;
   setLane(n.lane); setShape(n.shape); n.ok = true;
@@ -134,30 +172,59 @@ function advance(dt) {
     const lap = lapAt(run.spawnLap), n = lap.notes[run.spawn];
     if (!n) { run.spawnLap++; run.spawn = 0; continue; }
     if (n.t - clock > APPROACH) break;
-    n.mesh = world.take(n.shape); run.live.push(n); run.spawn++;
+    world.spawn(n); run.live.push(n); run.spawn++;
   }
   sample();
   for (const n of run.live) {
     if (!n.done && n.ok && clock >= n.t) collect(n);
     else if (!n.done && clock > n.t + LATE) { miss(n); if (state === 'dead') return; }
+    if (n.held) follow(n, dt);
+    if (state === 'dead') return;
     if (n.done && clock > n.t + 0.15) world.free(n);
+    if (n.tail && (n.missed || clock > n.end)) world.dropTail(n);
   }
-  run.live = run.live.filter((n) => !n.done || n.mesh);
+  run.live = run.live.filter((n) => !n.done || n.tail || clock < n.t + 0.15);
+  if (PLUS) showAsks();
+}
+// Uzun nota: kuyruk bitene kadar şekli koru, kuyrukla birlikte koridor değiştir.
+function follow(n, dt) {
+  if (clock >= n.end - 0.1) { n.held = false; return; }
+  const ok = shape === n.shape && [-SLACK, 0, SLACK].some((d) => laneAt(n, clock + d) === lane);
+  n.bad = ok ? 0 : (n.bad || 0) + dt;
+  if (n.bad > 0.1) { n.held = false; miss(n, true); return; }
+  if (n.ticks.length && clock >= n.ticks[0]) {
+    n.ticks.shift(); world.punch = 0.4; world.burst(world.x, n.shape, 3, false);
+    if (state === 'play') { run.score += 10; keepBest(); showScore(); }
+  }
+}
+let turn = '';
+function showAsks() {
+  const now = [];
+  for (const l of run.laps) for (const n of l.asks) if (clock >= n.t && clock < n.until) now.push(n);
+  world.drawAsks(now, clock);
+  const answering = run.live.some((n) => n.blind && !n.done && n.t - clock < 0.7);
+  const next = state !== 'play' ? '' : answering ? 'Sıra sende' : now.length ? 'Dinle' : '';
+  if (next !== turn) { turn = next; say(next, next ? 1300 : 0); }
+}
+function keepBest() {
+  if (mode === 'hard' && run.score > best) { best = run.score; store.set('best', best); }
 }
 function collect(n) {
   n.done = true; run.hit++; run.score += 10; world.punch = 0.75;
-  world.free(n);
+  world.free(n); n.held = n.end > n.t;
   world.burst((n.lane - 1) * LANE_W, n.shape, 9, false);
   if (state === 'menu') return;
-  if (mode === 'hard' && run.score > best) { best = run.score; store.set('best', best); }
-  showScore();
+  setStreak(run.streak + 1);
+  if (n.perfect) perfect();
+  keepBest(); showScore();
 }
-function miss(n) {
-  n.done = true;
+function miss(n, dropped) {
+  n.done = n.missed = true;
   if (state === 'menu') return;
-  run.miss++;
+  run.miss++; setStreak(0);
   if (n.gain) n.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.01);
-  const why = n.lane !== lane && n.shape !== shape ? `${cap(NAMES[n.shape])} gerekiyordu, koridor da yanlıştı`
+  const why = dropped ? (n.shape !== shape ? 'Kuyruk bitmeden şekil değiştirdin' : 'Kuyruğun koridorundan çıktın')
+    : n.lane !== lane && n.shape !== shape ? `${cap(NAMES[n.shape])} gerekiyordu, koridor da yanlıştı`
     : n.shape !== shape ? `${cap(NAMES[n.shape])} gerekiyordu, sen ${NAMES[shape]} oldun`
       : `${cap(NAMES[n.shape])} başka koridordaydı`;
   flash();
@@ -166,7 +233,7 @@ function miss(n) {
   synth.kill(run.bus); synth.fail();
   world.burst(world.x, shape, 60, true);
   world.show(false);
-  n.mesh?.scale.setScalar(1.5);
+  world.reveal(n);
   say(why);
 }
 const cap = (s) => s[0].toLocaleUpperCase('tr') + s.slice(1);
@@ -202,6 +269,7 @@ function showProgress() {
 function setMode(m) {
   mode = m; store.set('mode', m);
   for (const k of ['hard', 'easy']) $(k).setAttribute('aria-pressed', k === m);
+  if ($('sections')) $('sections').hidden = m !== 'easy';
   showScore();
 }
 function setOffset(v) {
@@ -230,15 +298,24 @@ function toMenu() {
   ctx.resume(); demo();
   $('paused').hidden = $('hud').hidden = true; $('menu').hidden = false; say('');
 }
-$('go').onclick = () => start();
+// Antrenmanda istenen bölümden başlanır.
+let section = 0;
+const begin = () => start(mode === 'easy' ? section : 0);
+document.querySelectorAll('[data-from]').forEach((b) => {
+  b.onclick = () => {
+    section = b.dataset.from ? BARS.findIndex((x) => x.sec.id === b.dataset.from) : 0;
+    document.querySelectorAll('[data-from]').forEach((o) => o.setAttribute('aria-pressed', o === b));
+  };
+});
+$('go').onclick = begin;
 $('resume').onclick = resume;
 $('quit').onclick = toMenu;
 $('pauseBtn').onclick = pause;
 $('hard').onclick = () => setMode('hard');
 $('easy').onclick = () => setMode('easy');
 $('offset').oninput = (e) => setOffset(+e.target.value);
-document.querySelectorAll('[data-shape]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); atEventTime(e, () => setShape(+b.dataset.shape)); }));
-document.querySelectorAll('[data-move]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); atEventTime(e, () => setLane(lane + +b.dataset.move)); }));
+document.querySelectorAll('[data-shape]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); atEventTime(e, () => { setShape(+b.dataset.shape); pressed('s' + b.dataset.shape); }); }));
+document.querySelectorAll('[data-move]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); atEventTime(e, () => { setLane(lane + +b.dataset.move); pressed('m' + b.dataset.move); }); }));
 
 const KEYS = {
   ArrowLeft: () => setLane(lane - 1), KeyA: () => setLane(lane - 1),
@@ -255,11 +332,11 @@ addEventListener('keydown', (e) => {
     if (d && game.onMenuArrow && e.target.type !== 'range') { e.preventDefault(); game.onMenuArrow(d); }
     if (KEYS[e.code] || game.hold) return;
   }
-  if (KEYS[e.code] && !(onControl && e.target.type === 'range')) { e.preventDefault(); atEventTime(e, KEYS[e.code]); return; }
+  if (KEYS[e.code] && !(onControl && e.target.type === 'range')) { e.preventDefault(); atEventTime(e, () => { KEYS[e.code](); pressed(e.code); }); return; }
   if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); state === 'pause' && !$('paused').hidden ? resume() : pause(); return; }
   if ((e.code === 'Space' || e.code === 'Enter') && !onControl) {
     e.preventDefault();
-    if (state === 'menu') start();
+    if (state === 'menu') begin();
     else if (state === 'dead') start(1);
     else if (state === 'pause') resume();
   }
