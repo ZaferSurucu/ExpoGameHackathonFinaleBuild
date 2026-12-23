@@ -1,5 +1,7 @@
 // Bütün sesler tarayıcıda üretilir, hazır ses dosyası yoktur.
-const hz = (m) => 440 * 2 ** ((m - 69) / 12);
+// Kademe atlandıkça bütün şarkı yarım ses yukarı taşınır.
+let shift = 0;
+const hz = (m) => 440 * 2 ** ((m + shift - 69) / 12);
 const CHORDS = {
   Am: [45, 57, 60, 64], F: [41, 57, 60, 65], C: [48, 55, 60, 64],
   G: [43, 55, 59, 62], Em: [40, 55, 59, 64], Dm: [50, 57, 62, 65],
@@ -31,6 +33,7 @@ export class Synth {
   // Her denemenin kendi yolu vardır; ölünce yalnızca o yol susturulur.
   createBus() {
     const { ctx } = this;
+    shift = 0; this.groove = 0;
     const out = ctx.createGain();
     const tone = ctx.createBiquadFilter();
     tone.type = 'lowpass'; tone.frequency.value = 20000;
@@ -209,19 +212,52 @@ export class Synth {
     o.frequency.exponentialRampToValueAtTime(f, t + 0.03);
     this.hiss(t, 0.025, 0.16, 'bandpass', side < 0 ? 1400 : 2400, bus.out);
   }
-  // Duvar paneli: o anki akordan parlak bir zil.
-  bell(bus, side) {
-    const t = this.ctx.currentTime, m = this.chord[side < 0 ? 0 : 2] + 24;
-    for (const [k, v, d] of [[1, 0.17, 0.9], [2.76, 0.08, 0.5], [5.4, 0.05, 0.25]]) {
-      this.osc('sine', hz(m) * k, t, d, this.env(t, v, d, bus.lead, 0.001));
+  // Duvar vuruşu: basınca hemen gümler, akor vuruşun tam üstünde patlar ve ritimde yankılanır.
+  // Üst üste vuruşlar akoru yukarı taşır.
+  slam(bus, side, at, s16, row) {
+    const now = this.ctx.currentTime, t = Math.max(now, at);
+    const o = this.osc('sine', 150, now, 0.3, this.env(now, 0.6, 0.3, bus.out, 0.001));
+    o.frequency.exponentialRampToValueAtTime(48, now + 0.14);
+    this.hiss(now, 0.09, 0.34, 'bandpass', side < 0 ? 1100 : 1700, bus.out);
+    const base = this.chord.map((m) => m + 12), turn = (row - 1) % 3;
+    const notes = base.map((m, i) => m + (i < turn ? 12 : 0));
+    this.stab(bus, t, notes, 1);
+    [0.5, 0.28, 0.15].forEach((v, i) => {
+      const e = at + (i + 1) * 3 * s16;
+      if (e > now) this.stab(bus, e, notes.map((m) => m + 12), v);
+    });
+  }
+  stab(bus, t, notes, v) {
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'lowpass'; f.Q.value = 2;
+    f.frequency.setValueAtTime(5200, t); f.frequency.exponentialRampToValueAtTime(700, t + 0.3);
+    const e = this.env(t, 0.19 * v, 0.36, bus.lead, 0.002);
+    f.connect(e);
+    for (const m of notes) for (const d of [-8, 8]) this.osc('sawtooth', hz(m), t, 0.36, f, d);
+  }
+  // Duvar ritmi: panel kaçırılmadıkça çalan el davulları. Her vuruşta bir kat eklenir.
+  grooveStep(bus, { t, s, bar }) {
+    if (bar.sec.id === 'end') return;
+    const drum = { 0: 0, 3: 1, 6: 1, 8: 0, 10: 1, 11: 1, 14: 2 }[s];
+    if (drum !== undefined) {
+      const f = [175, 262, 350][drum], o = this.osc('sine', f * 1.5, t, 0.17, this.env(t, 0.52, 0.17, bus.out, 0.001));
+      o.frequency.exponentialRampToValueAtTime(f, t + 0.03);
+      this.hiss(t, 0.02, 0.12, 'bandpass', 1900, bus.out);
+    }
+    if (this.groove >= 2 && s % 8 === 4) for (const d of [0, 0.011, 0.023]) this.hiss(t + d, 0.1, 0.32, 'bandpass', 1300, bus.out, 1.2);
+    if (this.groove >= 3 && [0, 3, 6, 9, 12, 14].includes(s)) {   // marimba, melodinin altında kalır
+      const m = this.chord[[0, 1, 2, 1, 0, 2][[0, 3, 6, 9, 12, 14].indexOf(s)]];
+      const e = this.env(t, 0.3, 0.22, bus.out, 0.001); e.connect(bus.send);
+      this.osc('sine', hz(m), t, 0.22, e); this.osc('sine', hz(m) * 4, t, 0.05, this.env(t, 0.05, 0.05, bus.out, 0.001));
     }
   }
-  // Yeni kademe: akorda yukarı tırmanan kısa bir dizi. Her kademede biraz daha uzar.
-  rise(bus, rank) {
-    const t = this.ctx.currentTime + 0.02;
+  // Yeni kademe: şarkı ölçü başında yarım ses yükselir, üstüne ritimde tırmanan bir dizi gelir.
+  lift() { shift++; }
+  rise(bus, t, s16, rank) {
+    this.crash(bus, t);
     for (let i = 0; i < Math.min(8, 3 + rank); i++) {
-      const m = this.chord[i % 3] + 12 + 12 * Math.floor(i / 3), at = t + i * 0.055;
-      this.osc('triangle', hz(m), at, 0.28, this.env(at, 0.15, 0.28, bus.lead));
+      const m = this.chord[i % 3] + 12 + 12 * Math.floor(i / 3), at = t + i * s16;
+      this.osc('triangle', hz(m), at, 0.3, this.env(at, 0.17, 0.3, bus.lead));
     }
   }
 
@@ -252,6 +288,7 @@ export class Synth {
     this.chord = up;
     if (note) { note.chord = up; note.gain = this.note(bus, note, level); }
     if (level) this.layers(bus, st, level);
+    if (this.groove) this.grooveStep(bus, st);
 
     if (id === 'intro') {
       if (beat) this.kick(bus, t, 0.8);

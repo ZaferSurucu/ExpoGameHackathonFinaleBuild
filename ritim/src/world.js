@@ -9,6 +9,7 @@ import { ShaderPass } from '../vendor/jsm/postprocessing/ShaderPass.js';
 import { THEMES } from './themes.js';
 
 export const LANE_W = 3;
+const RAIL_FROM = 3, EYE = 8.2 - RAIL_FROM;   // şeridin başı ve kameraya uzaklığı
 const FADE_FROM = 0.85, FADE_TO = 0.6;   // hayaletin görünmez oluşu (varışa kalan sn)
 const GATES = 20, BITS = 220;
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -111,10 +112,22 @@ export class World {
   buildTrack(t) {
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(LANE_W * 3, 150), new THREE.MeshBasicMaterial({ color: t.floor }));
     floor.rotation.x = -Math.PI / 2; floor.position.set(0, -0.02, -65); this.root.add(floor);
+    this.edgeMat = new THREE.MeshBasicMaterial({ color: t.line });
     for (let i = 0; i < 4; i++) {
-      const l = new THREE.Mesh(new THREE.BoxGeometry(t.width ?? 0.13, 0.04, 150), new THREE.MeshBasicMaterial({ color: t.line }));
+      const l = new THREE.Mesh(new THREE.BoxGeometry(t.width ?? 0.13, 0.04, 150), this.edgeMat);
       l.position.set((i - 1.5) * LANE_W, 0, -65); this.root.add(l);
     }
+    // Yolun iki yanındaki ışık şeridi puanla ufka doğru dolar.
+    this.floorLight = new THREE.Color(t.floor).getHSL({}).l > 0.5;
+    this.edgeTo = new THREE.Color(t.line); this.fill = this.fillTo = this.kick = 0;
+    const rail = new THREE.BoxGeometry(0.32, 0.26, 1).translate(0, 0, -0.5);
+    this.railMat = new THREE.MeshBasicMaterial({ fog: false });
+    this.railBed = new THREE.MeshBasicMaterial({ color: t.floor });
+    this.rails = [-1, 1].map((side) => {
+      const o = new THREE.Group(), bed = new THREE.Mesh(rail, this.railBed), on = new THREE.Mesh(rail, this.railMat);
+      bed.scale.z = 110; on.scale.set(1.12, 1.25, 1); o.add(bed, on);
+      o.position.set(side * (LANE_W * 1.5 + 0.38), 0.1, RAIL_FROM); o.visible = false; this.root.add(o); return o;
+    });
     this.laneGlow = new THREE.Mesh(new THREE.PlaneGeometry(LANE_W - 0.2, 60).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ transparent: true, opacity: t.glow ?? 0.05, depthWrite: false }));
     this.laneGlow.position.set(this.x, 0.015, -26); this.root.add(this.laneGlow);
@@ -244,6 +257,19 @@ export class World {
     (note.ghost ? this.ghosts : this.pool)[note.shape].push(note.mesh);
     note.mesh = null;
   }
+  // Kademe rengi yolun çizgilerine geçer; 0 temanın kendi rengi, null şeridi gizler.
+  setRank(hue, nextHue) {
+    for (const o of this.rails) o.visible = nextHue !== null;
+    if (hue === null) this.edgeTo.set(this.theme.track.line); else this.edgeTo.copy(this.tone(hue));
+    if (nextHue !== null) this.railMat.color.copy(this.tone(nextHue));
+    this.fill = this.fillTo = 0;
+  }
+  tone(hue) { return new THREE.Color().setHSL(hue / 360, 0.95, this.floorLight ? 0.42 : this.theme.bloom ? 0.47 : 0.6); }
+  // Yeni kademe anı: yol yeni renge döner, ışık halkaları peş peşe ufka koşar.
+  levelUp(hue) {
+    this.edgeMat.color.set(0xffffff); this.punch = 1;
+    this.waves.forEach((w, i) => { w.userData.age = -i * 0.13; w.material.color.copy(this.tone(hue)); });
+  }
   // Yukarı: zıpla. Aşağı: yere vur.
   leap(dir) { this.hop = 1; this.hopDir = dir; }
 
@@ -286,9 +312,17 @@ export class World {
     halo.position.x = player.position.x; halo.scale.setScalar(1 + this.punch * 0.5 + this.perfect * 1.1);
     laneGlow.position.x += (x - laneGlow.position.x) * ease;
 
+    this.edgeMat.color.lerp(this.edgeTo, 1 - Math.exp(-dt * 5));
+    this.fill += (this.fillTo - this.fill) * (1 - Math.exp(-dt * 9));
+    this.kick *= Math.exp(-dt * 9);
+    // Dolan boy ekranda eşit adımlarla uzasın diye derinliğe göre açılır.
+    const deep = 1 / (1 / EYE + (1 / (EYE + 75) - 1 / EYE) * Math.min(1, this.fill)) - EYE;
+    for (const o of this.rails) {
+      o.children[1].visible = deep > 0.02; o.children[1].scale.set(1.12 + this.kick * 0.5, 1.25 + this.kick * 1.6, Math.max(0.01, deep));
+    }
     for (const w of this.waves) {
       const k = (w.userData.age += dt) / 0.9;
-      w.visible = k < 1; w.position.z = 2 - k * 95; w.material.opacity = Math.max(0, 1 - k) * 0.9;
+      w.visible = k >= 0 && k < 1; w.position.z = 2 - k * 95; w.material.opacity = Math.max(0, 1 - k) * 0.9;
     }
     this.bit.forEach((b, i) => {
       if (b.life <= 0) return;

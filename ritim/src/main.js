@@ -55,7 +55,22 @@ function move(dir) {
   }
   if (state === 'menu') return;
   if (!w) { synth.tap(run.bus, dir); return; }
-  synth.bell(run.bus, dir); run.walls++; gain(20); keepBest(); showScore();
+  const lap = run.laps.find((l) => l.walls.includes(w));
+  setGroove(run.wallRow + 1);
+  synth.slam(run.bus, dir, w.t, 15 / lapBpm(song, lap.lap), run.wallRow);
+  run.walls++; gain(20); keepBest(); showScore();
+}
+// Panelleri kaçırmadıkça duvar ritmi büyür, kaçırınca yalnız o ek davullar susar.
+function setGroove(row) {
+  run.wallRow = row;
+  if (state !== 'play') return;
+  synth.groove = Math.min(3, row);
+  $('groove').textContent = row ? `Duvar ritmi ${Math.min(3, row)}/3` : '';
+}
+function checkWalls() {
+  for (const l of run.laps) for (const w of l.walls) {
+    if (!w.hit && !w.gone && clock > w.t + WALL_SLACK + 0.05) { w.gone = true; if (run.wallRow) setGroove(0); }
+  }
 }
 const wallsNear = () => run.laps.flatMap((l) => l.walls.filter((w) => !w.hit && w.t > clock - 0.25 && w.t < clock + song.approach));
 function setLane(i) {
@@ -83,18 +98,18 @@ function start(fromBar = 0) {
   state = 'play'; deadFor = 0; world.show(true);
   $('menu').hidden = $('paused').hidden = true; $('hud').hidden = false;
   say(''); setStreak(0); showLives();
-  if (PLUS) { $('perfect').textContent = ''; shownScore = 0; paintRank(); $('rr').classList.remove('beaten'); }
+  if (PLUS) { $('perfect').textContent = ''; shownScore = 0; setGroove(0); paintRank(); $('rr').classList.remove('beaten'); }
   showScore(); paintKeys(); schedule();
   document.activeElement?.blur();
 }
 function newRun(t0, fromBar) {
   const first = buildLap(song, 0, t0, fromBar);
   first.beats.forEach((b, i) => { b.n = i; });
-  return { laps: [first], step: 0, stepLap: 0, live: [], spawn: 0, spawnLap: 0, score: 0, hit: 0, miss: 0, streak: 0, level: 0, perfect: 0, walls: 0, rank: 0, target: best };
+  return { laps: [first], step: 0, stepLap: 0, live: [], spawn: 0, spawnLap: 0, score: 0, hit: 0, miss: 0, streak: 0, level: 0, perfect: 0, walls: 0, wallRow: 0, rank: 0, lift: null, target: best };
 }
 // Menünün arkasında oyun sessizce kendi kendine oynar.
 function demo(fromBar = 6) {
-  dropRun(); run = newRun(0, fromBar); clock = 0; state = 'menu'; world.show(true);
+  dropRun(); run = newRun(0, fromBar); clock = 0; state = 'menu'; world.show(true); world.setRank(null, null);
 }
 function dropRun() {
   if (!run) return;
@@ -135,7 +150,10 @@ function schedule() {
     if (!st) { run.stepLap++; run.step = 0; continue; }
     if (st.t > until) break;
     // Sekme takıldıysa geçmişte kalan sesleri üst üste yığma.
+    const up = run.lift && !run.lift.heard && st.t >= run.lift.t - 1e-3;
+    if (up) { run.lift.heard = true; synth.lift(); }
     if (st.t > ctx.currentTime - 0.05) synth.step(run.bus, st, run.level);
+    if (up) synth.rise(run.bus, st.t, st.s16, run.rank + 1);
     run.step++;
   }
 }
@@ -271,8 +289,8 @@ function miss(n, dropped) {
 const cap = (s) => s[0].toLocaleUpperCase('tr') + s.slice(1);
 
 /* ---------- puan ---------- */
-// Puan kademelerden geçer. Her kademenin rengi var: sayı o renge döner, tünelden aynı renkte
-// bir ışık geçer ve akorda tırmanan kısa bir melodi çalar.
+// Puan kademelerden geçer. Kademeye kalan yol, yolun iki yanındaki şeritte dolar. Dolunca
+// sıradaki ölçünün başında yol yeni renge döner ve bütün şarkı yarım ses yükselir.
 const RANKS = [['Uyanış', 200], ['Kıvılcım', 165], ['Işık', 95], ['Alev', 42], ['Yıldız', 18], ['Kuyruklu yıldız', 345], ['Nova', 305], ['Süpernova', 265]];
 const RANK_AT = [0, 1, 2.4, 4.2, 6.5, 9.5, 13.5, 18.5];
 const rankFloor = (i) => song.rank * RANK_AT[i];
@@ -284,34 +302,33 @@ let shownScore = 0;
 function gain(points) {
   run.score += points;
   if (!PLUS || state === 'menu') return;
-  while (run.rank < RANKS.length - 1 && run.score >= rankFloor(run.rank + 1)) rankUp();
-  flyPoints(points);
+  world.kick = 1;
+  if (!run.lift && run.rank < RANKS.length - 1 && run.score >= rankFloor(run.rank + 1)) planRankUp();
+}
+// Uzun nota çalarken ton değişmesin diye, içinden nota geçmeyen ilk ölçü başı seçilir.
+function planRankUp() {
+  const from = ctx.currentTime + LOOKAHEAD + 0.05;
+  for (let i = run.stepLap; ; i++) {
+    const { steps, notes } = lapAt(i);
+    const st = steps.find((x) => x.s === 0 && x.t > from && !notes.some((n) => n.t < x.t - 1e-3 && n.end > x.t + 1e-3));
+    if (!st) continue;
+    run.lift = { t: st.t };
+    const now = ctx.currentTime;
+    if (st.t - now > 0.3) synth.riser(run.bus, now, st.t - now);
+    return;
+  }
 }
 function rankUp() {
-  run.rank++;
-  world.wave(`hsl(${RANKS[run.rank][1]}, 95%, 60%)`); synth.rise(run.bus, run.rank);
-  paintRank(); say(`${RANKS[run.rank][0]}!`, 900);
-  if (!calm) $('l').animate([{ scale: 1.32 }, { scale: 0.96 }, { scale: 1 }], { duration: 420, easing: 'ease-out' });
+  run.lift = null; run.rank++;
+  paintRank(); world.levelUp(RANKS[run.rank][1]); say(`${RANKS[run.rank][0]}!`, 1100);
+  if (calm) return;
+  $('msg').animate([{ scale: 1.7 }, { scale: 1 }], { duration: 260, easing: 'ease-out' });
+  $('l').animate([{ scale: 1.32 }, { scale: 0.96 }, { scale: 1 }], { duration: 420, easing: 'ease-out' });
 }
 function paintRank() {
   $('hud').style.setProperty('--rank', rankColor(run.rank));
   $('rankName').textContent = RANKS[run.rank][0];
-}
-// Şeklin renginde bir nokta oyuncudan puana uçar, varınca sayı zıplar.
-function flyPoints(points) {
-  if (calm) return;
-  const to = $('score').getBoundingClientRect(), dot = document.createElement('i');
-  dot.className = 'fly'; dot.textContent = `+${points}`;
-  dot.style.color = `var(--${'krp'[shape]})`;
-  $('hud').append(dot);
-  const x = innerWidth * (0.5 + (lane - 1) * 0.12), y = innerHeight * 0.66, tx = to.right + 6, ty = to.top + 8;
-  dot.animate([
-    { transform: `translate(${x}px,${y}px) scale(.7)`, opacity: 0 },
-    { transform: `translate(${(x + tx) / 2 - innerWidth * 0.12}px,${(y + ty) / 2}px) scale(1)`, opacity: 0.9, offset: 0.45 },
-    { transform: `translate(${tx}px,${ty}px) scale(1)`, opacity: 1, offset: 0.8 },
-    { transform: `translate(${tx}px,${ty - 14}px) scale(1)`, opacity: 0 }], { duration: 620, easing: 'ease-in-out' })
-    .finished.then(() => dot.remove(), () => dot.remove());
-  $('score').animate([{ scale: 1 }, { scale: 1.16 }, { scale: 1 }], { duration: 170, delay: 440 });
+  world.setRank(run.rank ? RANKS[run.rank][1] : null, RANKS[Math.min(run.rank + 1, RANKS.length - 1)][1]);
 }
 // Sayı hedefe doğru akarak artar, altındaki çubuk sonraki kademeye kalan yolu gösterir.
 function rollScore(dt) {
@@ -319,6 +336,7 @@ function rollScore(dt) {
   shownScore = Math.min(run.score, shownScore + Math.max(1, (run.score - shownScore) * Math.min(1, dt * 11)));
   $('score').textContent = Math.round(shownScore);
   const a = rankFloor(run.rank), b = run.rank < RANKS.length - 1 ? rankFloor(run.rank + 1) : null;
+  world.fillTo = b ? Math.min(1, (run.score - a) / (b - a)) : 1;
   $('rankFill').style.transform = `scaleX(${b ? Math.min(1, (shownScore - a) / (b - a)) : 1})`;
 }
 
@@ -470,7 +488,7 @@ function frame(now) {
 }
 function tick(dt) {
   if (state === 'dead') { deadFor += dt; if (deadFor > 1.15) start(1); }
-  else { advance(dt); if (state === 'play') { showProgress(); rollScore(dt); } }
+  else { advance(dt); if (state === 'play') { showProgress(); if (run.lift && clock >= run.lift.t) rankUp(); rollScore(dt); if (PLUS) checkWalls(); } }
   if (PLUS) world.drawWalls(wallsNear(), clock);
   world.update(dt, lane);
   world.draw(clock, beatsNear(clock), run.live);

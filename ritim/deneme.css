@@ -25,7 +25,7 @@
 #rankName{color:var(--rank,var(--ink));font-weight:600;font-size:16px}
 #rankBar{display:block;height:7px;margin:5px 0 2px;border-radius:4px;overflow:hidden;background:color-mix(in srgb,var(--ink) 22%,transparent)}
 #rankBar i{display:block;height:100%;background:var(--rank);transform-origin:left;transform:scaleX(0);border-radius:4px;transition:background .4s}
-.fly{position:absolute;left:0;top:0;font:600 19px Outfit,sans-serif;pointer-events:none;will-change:transform}
+#combo b:empty{display:none}
 .beaten #best{color:#ffc83d;animation:beat .7s ease-in-out infinite alternate}
 #best{display:inline-block}
 @keyframes beat{to{transform:scale(1.1)}}
