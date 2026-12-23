@@ -1,0 +1,276 @@
+// Görünen her şey: sahne, oyuncu, kapılar, parçacıklar. Oynanış kuralı içermez.
+// Hangi dünyanın çizileceğini themes.js belirler.
+import * as THREE from 'three';
+import { EffectComposer } from '../vendor/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from '../vendor/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from '../vendor/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from '../vendor/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from '../vendor/jsm/postprocessing/ShaderPass.js';
+import { THEMES } from './themes.js';
+
+export const LANE_W = 3, SPEED = 42;
+const GATES = 20, BITS = 220;
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export class World {
+  constructor(canvas) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 260);
+    this.quality = Math.min(devicePixelRatio || 1, 1.5);
+    this.bit = Array.from({ length: BITS }, () => ({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3() }));
+    this.bitAt = 0; this.punch = 0; this.shape = 0; this.x = 0; this.slow = this.seen = 0;
+    addEventListener('resize', () => this.resize());
+  }
+
+  setTheme(id) {
+    const T = this.theme = THEMES.find((t) => t.id === id) || THEMES[0];
+    this.dispose();
+    const g = this.root = new THREE.Group();
+    this.scene.add(g);
+    this.scene.background = new THREE.Color(T.bg);
+    this.scene.fog = new THREE.Fog(T.fogColor ?? T.bg, ...T.fog);
+    this.colors = T.colors.map((c) => new THREE.Color(c));
+    g.add(new THREE.AmbientLight(0xffffff, T.ambient ?? 0.9));
+    const sun = new THREE.DirectionalLight(0xffffff, T.sun ?? 2.2);
+    sun.position.set(-3, 8, 7); g.add(sun);
+
+    this.buildTrack(T.track);
+    this.targets = shapeTargets(T.seg ?? 14, T.round ?? 0);
+    this.geos = [0, 1, 2].map((i) => this.geometry(i));
+    this.mats = this.colors.map((c) => T.material(c));
+    this.pool = [[], [], []];
+    this.shadowGeo = new THREE.CircleGeometry(0.95, 24).rotateX(-Math.PI / 2);
+    this.shadowMat = new THREE.MeshBasicMaterial({ color: T.shadow ?? 0, transparent: true, opacity: 0.28, depthWrite: false });
+    this.lineMat = T.outline ? new THREE.MeshBasicMaterial({ color: T.outline, side: THREE.BackSide }) : null;
+
+    this.player = this.dress(this.geometry(this.shape), T.material(this.colors[this.shape].clone()));
+    this.player.position.set(this.x, 1.2, 0);
+    this.halo = new THREE.Mesh(new THREE.RingGeometry(1.12, 1.24, 40).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, depthWrite: false }));
+    this.halo.position.y = 0.05;
+    g.add(this.player, this.halo);
+    this.morph = { from: this.targets.list[0].map((a) => a.slice()), k: 1 };
+
+    this.bits = new THREE.InstancedMesh(new THREE.BoxGeometry(0.26, 0.26, 0.26), new THREE.MeshBasicMaterial(), BITS);
+    this.bits.frustumCulled = false; g.add(this.bits);
+    for (let i = 0; i < BITS; i++) {
+      this.bit[i].life = 0;
+      this.bits.setMatrixAt(i, M.makeScale(0, 0, 0)); this.bits.setColorAt(i, this.colors[0]);
+    }
+
+    const built = T.build(g);
+    this.updateTheme = built.update;
+    this.gates = Array.from({ length: GATES }, (_, i) => {
+      const o = built.gate(i);
+      if (T.track.beat != null) {
+        const bar = new THREE.Mesh(new THREE.BoxGeometry(LANE_W * 3, 0.02, 0.12), new THREE.MeshBasicMaterial({ color: T.track.beat }));
+        bar.position.y = 0.01; o.add(bar);
+      }
+      o.visible = false; g.add(o); return o;
+    });
+    this.buildPasses(T);
+    for (const [k, v] of Object.entries({ plate: 'transparent', ...T.css })) document.documentElement.style.setProperty('--' + k, v);
+  }
+
+  dispose() {
+    if (!this.root) return;
+    this.scene.remove(this.root);
+    const drop = (o) => {
+      o.geometry?.dispose();
+      for (const m of [o.material].flat()) if (m) { m.map?.dispose(); m.dispose(); }
+      o.dispose?.();
+    };
+    this.root.traverse(drop);
+    this.pool.flat().forEach((m) => m.traverse(drop));
+    this.composer.passes.forEach((p) => p.dispose?.());
+    this.composer.dispose();
+  }
+
+  buildTrack(t) {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(LANE_W * 3, 150), new THREE.MeshBasicMaterial({ color: t.floor }));
+    floor.rotation.x = -Math.PI / 2; floor.position.set(0, -0.02, -65); this.root.add(floor);
+    for (let i = 0; i < 4; i++) {
+      const l = new THREE.Mesh(new THREE.BoxGeometry(t.width ?? 0.13, 0.04, 150), new THREE.MeshBasicMaterial({ color: t.line }));
+      l.position.set((i - 1.5) * LANE_W, 0, -65); this.root.add(l);
+    }
+    this.laneGlow = new THREE.Mesh(new THREE.PlaneGeometry(LANE_W - 0.2, 60).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: t.glow ?? 0.05, depthWrite: false }));
+    this.laneGlow.position.set(this.x, 0.015, -26); this.root.add(this.laneGlow);
+  }
+
+  buildPasses(T) {
+    this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: T.id === 'tekbit' ? 0 : 4 }));
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloom = T.bloom ? new UnrealBloomPass(new THREE.Vector2(256, 256), ...T.bloom) : null;
+    if (this.bloom) this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
+    this.post = null;
+    if (T.post) {
+      this.post = new ShaderPass({
+        uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2() }, time: { value: 0 } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+        fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 res; uniform float time; varying vec2 vUv;
+          float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+          float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+            return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
+          ${T.post}`,
+      });
+      this.composer.addPass(this.post);
+    }
+    this.resize();
+  }
+
+  resize() {
+    const w = innerWidth, h = innerHeight, c = this.camera;
+    this.renderer.setPixelRatio(this.quality); this.renderer.setSize(w, h, false);
+    this.composer.setPixelRatio(this.quality); this.composer.setSize(w, h);
+    this.post?.uniforms.res.value.set(w, h);
+    c.aspect = w / h;
+    // Dar ekranda da üç koridor görünsün.
+    c.fov = c.aspect < 1 ? 62 + (1 - c.aspect) * 42 : 62;
+    c.updateProjectionMatrix();
+  }
+
+  geometry(i) {
+    const g = new THREE.BufferGeometry(), [p, n] = this.targets.list[i];
+    g.setIndex(this.targets.index);
+    g.setAttribute('position', new THREE.BufferAttribute(p.slice(), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(n.slice(), 3));
+    return g;
+  }
+
+  // Temanın istediği kontur ve gölgeyle bir şekil.
+  dress(geo, mat) {
+    const m = new THREE.Mesh(geo, mat);
+    if (this.lineMat) {
+      const l = new THREE.Mesh(geo, this.lineMat); l.scale.setScalar(1.09); m.add(l);
+    }
+    if (this.theme.shadow != null) {
+      const s = new THREE.Mesh(this.shadowGeo, this.shadowMat); s.position.y = -1.16; m.add(s);
+    }
+    return m;
+  }
+
+  take(i) {
+    const m = this.pool[i].pop() || this.dress(this.geos[i], this.mats[i]);
+    m.scale.setScalar(1); this.root.add(m); return m;
+  }
+  free(note) {
+    if (!note.mesh) return;
+    this.root.remove(note.mesh); this.pool[note.shape].push(note.mesh); note.mesh = null;
+  }
+
+  morphTo(i) {
+    const { position, normal } = this.player.geometry.attributes;
+    this.morph.from[0].set(position.array); this.morph.from[1].set(normal.array);
+    this.morph.k = 0; this.shape = i; this.punch = 1;
+  }
+
+  show(on) { this.player.visible = this.halo.visible = on; }
+
+  update(dt, lane) {
+    const { player, halo, laneGlow, morph } = this;
+    if (morph.k < 1) {
+      morph.k = Math.min(1, morph.k + dt / 0.075);
+      const k = 1 - (1 - morph.k) ** 2, to = this.targets.list[this.shape], a = player.geometry.attributes;
+      for (const [attr, from, dst] of [[a.position, morph.from[0], to[0]], [a.normal, morph.from[1], to[1]]]) {
+        for (let i = 0; i < dst.length; i++) attr.array[i] = from[i] + (dst[i] - from[i]) * k;
+        attr.needsUpdate = true;
+      }
+    }
+    const ease = 1 - Math.exp(-dt * 28), c = player.material.color;
+    c.lerp(this.colors[this.shape], ease);
+    if (this.theme.glows) player.material.emissive.copy(c);
+    halo.material.color.copy(c); laneGlow.material.color.copy(c);
+    const x = (lane - 1) * LANE_W, dx = x - player.position.x;
+    this.x = player.position.x += dx * ease;
+    player.rotation.z = -dx * 0.13;
+    this.punch *= Math.exp(-dt * 13);
+    player.scale.set(1 + this.punch * 0.28, 1 - this.punch * 0.16, 1 + this.punch * 0.28);
+    halo.position.x = player.position.x; halo.scale.setScalar(1 + this.punch * 0.5);
+    laneGlow.position.x += (x - laneGlow.position.x) * ease;
+
+    this.bit.forEach((b, i) => {
+      if (b.life <= 0) return;
+      b.life -= dt; b.p.addScaledVector(b.v, dt); b.v.y -= 16 * dt;
+      const s = Math.max(0, b.life / b.max);
+      this.bits.setMatrixAt(i, M.compose(b.p, Q.setFromEuler(E.set(b.life * 14, b.life * 9, i)), S.setScalar(s)));
+    });
+    this.bits.instanceMatrix.needsUpdate = true;
+  }
+
+  // Parçalar yalnızca dışa ve hızla arkaya gider, sıradaki şekli kapatmaz.
+  burst(x, shape, count, wild) {
+    for (let i = 0; i < count; i++) {
+      const b = this.bit[this.bitAt], side = Math.random() < 0.5 ? -1 : 1;
+      b.life = b.max = 0.3 + Math.random() * 0.25;
+      b.p.set(x + side * 0.7, 1.2 + Math.random() * 0.6, 0.4);
+      b.v.set(side * (5 + Math.random() * 13), wild ? Math.random() * 14 : 1 + Math.random() * 5, wild ? Math.random() * 6 : 8 + Math.random() * 12);
+      this.bits.setColorAt(this.bitAt, this.colors[shape]);
+      this.bitAt = (this.bitAt + 1) % BITS;
+    }
+    this.bits.instanceColor.needsUpdate = true;
+  }
+
+  // Kapılar vuruşlara bağlı: her kapı oyuncuya tam vuruş anında ulaşır.
+  draw(t, beats, live) {
+    let last = -9;
+    for (const b of beats) if (b.t <= t && b.t > last) last = b.t;
+    const pulse = calm ? 0 : Math.exp(-(t - last) * 9);
+    for (const g of this.gates) g.visible = false;
+    for (const b of beats) {
+      const g = this.gates[((b.n % GATES) + GATES) % GATES];
+      g.visible = true; g.position.z = -(b.t - t) * SPEED;
+      g.userData.tint?.(b, pulse);
+    }
+    for (const n of live) {
+      if (!n.mesh) continue;
+      const z = -(n.t - t) * SPEED, far = Math.min(1, Math.max(0, -z / 80));
+      n.mesh.position.set((n.lane - 1) * LANE_W, 1.2 + far * 0.6, z);
+      // Uzaktaki şekil biraz büyütülür ki yalnız rengi değil biçimi de okunsun.
+      n.mesh.scale.setScalar(1 + far * 0.75);
+      n.mesh.rotation.y = n.shape === 0 ? 0.35 * far : 0;
+    }
+    this.updateTheme?.(t, pulse, t * SPEED);
+    this.camera.position.set(this.x * 0.22, 5.3, 8.2 - pulse * 0.18);
+    this.camera.lookAt(this.x * 0.12, 1.2, -10);
+    if (this.post) this.post.uniforms.time.value = t;
+    this.composer.render();
+  }
+
+  // Yavaş bilgisayarda önce çözünürlük, sonra parlama azalır.
+  watchSpeed(raw) {
+    if (raw < 0.25) { this.seen++; if (raw > 0.0215) this.slow++; }
+    if (this.seen < 120) return;
+    if (this.slow > 70) {
+      if (this.quality > 0.8) { this.quality = Math.max(0.75, this.quality - 0.35); this.resize(); }
+      else if (this.bloom) this.bloom.enabled = false;
+    }
+    this.seen = this.slow = 0;
+  }
+}
+
+const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3();
+
+// Üç şekil aynı köşe sayısına sahip, bu yüzden biri diğerine akabiliyor.
+function shapeTargets(seg, round) {
+  const box = new THREE.BoxGeometry(1.5, 1.5, 1.5, seg, seg, seg);
+  const p = box.attributes.position.array, n = box.attributes.normal.array;
+  const sp = new Float32Array(p.length), sn = new Float32Array(p.length), cp = new Float32Array(p.length);
+  const v = new THREE.Vector3(), c = new THREE.Vector3(), h = 0.75 - round;
+  for (let i = 0; i < p.length; i += 3) {
+    v.fromArray(p, i);
+    if (round) {                       // köşeleri yumuşatılmış küp
+      c.copy(v).clampScalar(-h, h);
+      const d = v.clone().sub(c).normalize();
+      d.toArray(n, i); c.addScaledVector(d, round).toArray(p, i);
+    }
+    v.normalize(); v.toArray(sn, i);
+    v.clone().multiplyScalar(0.92).toArray(sp, i);
+    v.multiplyScalar(0.66);
+    v.y += Math.sign(Math.round(v.y * 1e4)) * 0.5;
+    v.toArray(cp, i);
+  }
+  return { index: box.index, list: [[p, n], [sp, sn], [cp, sn]] };
+}

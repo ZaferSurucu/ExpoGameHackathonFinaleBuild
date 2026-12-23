@@ -1,0 +1,53 @@
+:root{--bg:#040207;--ink:#fff1f3;--dim:#cfaeb6;--accent:#ff3b5c;--on:#21030a;--edge:#7a3344;--k:#ff6fe6;--r:#f5f75a;--p:#7a93ff;--glow:0 0 18px #ff3b5c,0 0 3px #ff3b5c;--display:"Tilt Neon"}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Outfit,system-ui,sans-serif;overflow:hidden;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block}
+#flash{position:fixed;inset:0;background:var(--accent);opacity:0;pointer-events:none}
+button{font:inherit;color:inherit;background:none;border:2px solid var(--edge);border-radius:10px;min-height:46px;padding:8px 18px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.neon{font-family:var(--display),Outfit,sans-serif;font-weight:400;text-shadow:var(--glow)}
+
+#hud{position:fixed;inset:0;pointer-events:none}
+#bar{position:absolute;inset:0 0 auto;height:4px;background:var(--accent);transform-origin:left;transform:scaleX(0)}
+.num{position:absolute;top:12px;padding:8px 14px 9px;border-radius:12px;background:var(--plate,transparent);font-size:clamp(34px,6vw,60px);line-height:1}
+.num small{display:block;font:14px/1.3 Outfit,sans-serif;color:var(--dim);text-shadow:none;margin-top:6px}
+#l{left:12px}#rr{right:12px;text-align:right}
+#msg:not(:empty){background:var(--plate,transparent);padding-block:10px}
+#msg{position:absolute;inset:96px 16px auto;width:fit-content;margin:auto;border-radius:12px;padding-inline:16px;text-align:center;font-size:clamp(22px,3.4vw,36px);line-height:1.2}
+#keys{position:absolute;left:0;right:0;bottom:18px;display:flex;justify-content:center;gap:10px;padding:0 14px}
+#keys button{pointer-events:auto;display:flex;align-items:center;gap:9px;background:color-mix(in srgb,var(--bg) 78%,transparent);touch-action:none}
+#keys .on{border-color:var(--c);box-shadow:0 0 16px -2px var(--c)}
+.ico{width:18px;height:18px;background:var(--c);flex:none}
+.k{--c:var(--k)}.r{--c:var(--r)}.p{--c:var(--p)}
+.r .ico{border-radius:50%}.p .ico{border-radius:9px;width:13px;height:23px}
+.move{display:none!important;font-size:22px}
+#pauseBtn{position:absolute;top:14px;left:50%;transform:translateX(-50%);pointer-events:auto;font-size:15px;min-height:44px;border-color:transparent;color:var(--dim);background:var(--plate,transparent)}
+
+.sheet{position:fixed;inset:0;display:grid;place-items:center;overflow:auto;padding:20px}
+#menu{background:linear-gradient(90deg,color-mix(in srgb,var(--bg) 95%,transparent),color-mix(in srgb,var(--bg) 74%,transparent) 46%,transparent 78%);justify-items:start;padding:24px clamp(20px,7vw,110px)}
+#menu>div{max-width:430px;display:grid;gap:18px}
+h1{margin:0;font-size:clamp(46px,8vw,84px);line-height:1}
+h2{margin:0;font-size:44px;line-height:1}
+p{margin:0}
+.how{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.how li{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+kbd{font:600 15px Outfit,sans-serif;border:2px solid var(--c,var(--edge));border-radius:7px;padding:3px 10px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pair button{display:grid;text-align:left;padding:10px 14px}
+.pair span{font-size:14px;color:var(--dim);line-height:1.3}
+.pair [aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 16%,transparent)}
+#go{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600;font-size:21px;min-height:58px}
+#go:hover{filter:brightness(1.1)}
+label{font-size:15px;color:var(--dim);display:grid;gap:4px}
+input[type=range]{width:100%;height:28px;accent-color:var(--accent)}
+#paused{background:color-mix(in srgb,var(--bg) 80%,transparent)}
+#paused div{display:grid;gap:14px;text-align:center;min-width:240px}
+@media(pointer:coarse){
+  .move{display:flex!important}
+  #keys{gap:7px;padding:0 8px;bottom:12px}
+  #keys button{min-height:68px;flex:1;max-width:110px;justify-content:center;padding:0}
+  #keys b{display:none}
+}
+@media(max-width:700px){#menu{background:color-mix(in srgb,var(--bg) 82%,transparent)}}

@@ -8,3 +8,7 @@ Tarayıcıda çalışan ritimli şekil oyunu. Her şekil, şarkının ana melodi
 - `vendor/`: three.js 0.170.0 (MIT).
 
 Çalıştırmak için bu klasörde `python -m http.server 8000`, sonra http://localhost:8000. Dosyaya çift tıklamak yetmez, modüller bir sunucu ister.
+
+## Tasarımlar
+
+`src/themes.js` içindeki her nesne bir dünyadır; `src/world.js` onu çizer. `designs.html` hepsini yan yana gösterir, `index.html` ise `<body data-theme="...">` içindeki dünyayı kullanır.

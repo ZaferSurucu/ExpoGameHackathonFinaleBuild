@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>GEON Ritim tasarımları</title>
+<meta name="claude:search" content="Üç koridorlu ritim oyununun on farklı görünümü yan yana: neon, kâğıt, afiş, mürekkep, çini, balina, oyuncak, tek bit, vitray ve plak. Karta tıklayınca o dünya canlı açılır ve oynanabilir. Visual style gallery, art direction options for a rhythm runner game.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600&family=Tilt+Neon&family=Lilita+One&family=Archivo+Black&family=Caveat+Brush&family=Lemonada:wght@600&family=Comfortaa:wght@700&family=Baloo+2:wght@800&family=Pixelify+Sans:wght@600&family=Grenze+Gotisch:wght@700&family=Righteous&display=swap">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="designs.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body data-theme="neon">
+<canvas id="view"></canvas>
+<div id="flash"></div>
+
+<div id="hud" hidden>
+  <div id="bar"></div>
+  <div class="num neon" id="l"><span id="score">0</span><small id="where"></small></div>
+  <div class="num neon" id="rr"><span id="best">0</span><small id="bestLabel">Rekor</small></div>
+  <button id="pauseBtn">Duraklat (Esc)</button>
+  <div id="msg" class="neon" role="status"></div>
+  <div id="keys">
+    <button class="move" data-move="-1" aria-label="Sola geç" tabindex="-1">◀</button>
+    <button class="k" data-shape="0" aria-label="Küp" tabindex="-1"><b>1</b><i class="ico"></i></button>
+    <button class="r" data-shape="1" aria-label="Küre" tabindex="-1"><b>2</b><i class="ico"></i></button>
+    <button class="p" data-shape="2" aria-label="Kapsül" tabindex="-1"><b>3</b><i class="ico"></i></button>
+    <button class="move" data-move="1" aria-label="Sağa geç" tabindex="-1">▶</button>
+  </div>
+</div>
+
+<main id="menu" class="sheet"><div>
+  <h1 class="neon" id="tName"></h1>
+  <p id="tLine"></p>
+  <div class="pair">
+    <button id="hard" aria-pressed="true">Tek can<span>Bir hata, baştan</span></button>
+    <button id="easy" aria-pressed="false">Antrenman<span>Hatada devam eder</span></button>
+  </div>
+  <button id="go" disabled>Yükleniyor</button>
+  <div class="pair nav"><button id="prevT">← Önceki</button><button id="nextT">Sonraki →</button></div>
+  <button id="allT">Bütün tasarımlar</button>
+  <label for="offset"><span>Ses gecikmesi: <output id="offsetOut">0 ms</output></span>
+    <input id="offset" type="range" min="-200" max="300" step="5" value="0"></label>
+</div></main>
+
+<section id="gallery">
+  <header><h1>Oyunun için 9 yeni dünya</h1><p>Karta tıkla, o dünya canlı açılsın. Oynanış, şarkı ve tuşlar hepsinde aynı.</p></header>
+  <div id="cards"></div>
+</section>
+
+<div id="paused" class="sheet" hidden><div>
+  <h2 class="neon">Durdu</h2>
+  <button id="resume">Devam et</button>
+  <button id="quit">Tasarıma dön</button>
+</div></div>
+
+<div id="fatal" class="sheet" hidden><p>Tarayıcın WebGL'i açamadı. Donanım hızlandırmayı açıp sayfayı yenile.</p></div>
+<script type="module" src="./src/gallery.js"></script>
+</body>
+</html>
