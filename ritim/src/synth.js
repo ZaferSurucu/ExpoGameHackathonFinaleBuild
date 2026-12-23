@@ -202,6 +202,29 @@ export class Synth {
     return g;
   }
 
+  // Kenarda dışa basınca: solda kalın, sağda ince bir el davulu.
+  tap(bus, side) {
+    const t = this.ctx.currentTime, f = side < 0 ? 210 : 330;
+    const o = this.osc('sine', f * 1.5, t, 0.16, this.env(t, 0.34, 0.16, bus.out, 0.001));
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.03);
+    this.hiss(t, 0.025, 0.16, 'bandpass', side < 0 ? 1400 : 2400, bus.out);
+  }
+  // Duvar paneli: o anki akordan parlak bir zil.
+  bell(bus, side) {
+    const t = this.ctx.currentTime, m = this.chord[side < 0 ? 0 : 2] + 24;
+    for (const [k, v, d] of [[1, 0.17, 0.9], [2.76, 0.08, 0.5], [5.4, 0.05, 0.25]]) {
+      this.osc('sine', hz(m) * k, t, d, this.env(t, v, d, bus.lead, 0.001));
+    }
+  }
+  // Yeni kademe: akorda yukarı tırmanan kısa bir dizi. Her kademede biraz daha uzar.
+  rise(bus, rank) {
+    const t = this.ctx.currentTime + 0.02;
+    for (let i = 0; i < Math.min(8, 3 + rank); i++) {
+      const m = this.chord[i % 3] + 12 + 12 * Math.floor(i / 3), at = t + i * 0.055;
+      this.osc('triangle', hz(m), at, 0.28, this.env(at, 0.15, 0.28, bus.lead));
+    }
+  }
+
   // Seri uzadıkça şarkının üstüne binen katlar.
   layers(bus, { t, s, s16, bar }, level) {
     if (['intro', 'end'].includes(bar.sec.id)) return;
@@ -226,6 +249,7 @@ export class Synth {
     const { t, s, s16, bar, note } = st;
     const id = bar.sec.id === 'a3' ? 'a2' : bar.sec.id, ch = CHORDS[bar.chord], root = ch[0], up = ch.slice(1);
     const beat = s % 4 === 0, bl = s16 * 16;
+    this.chord = up;
     if (note) { note.chord = up; note.gain = this.note(bus, note, level); }
     if (level) this.layers(bus, st, level);
 

@@ -16,3 +16,5 @@ Tarayıcıda çalışan ritimli şekil oyunu. Her şekil, şarkının ana melodi
 ## Deneme sürümü
 
 `deneme.html` yeni oynanışı açar (`<body data-song="plus">`): uzun nota, oklu şekil, hayalet, seri katmanları ve tam vuruş. İki şarkısı var: kolay `EASY` ve zor `PLUS`, ikisi de `src/song.js` içinde. `index.html` klasik şarkıyla kalır.
+
+Kenardayken dışa basmak davul çalar; o an duvar paneli varsa zil ve 20 puan verir (`placeWalls`, kaçırmanın cezası yok). Puan kademeleri `src/main.js` içindeki `RANKS` ve `RANK_AT` ile, şarkıya göre ölçeği `song.rank` ile ayarlanır.

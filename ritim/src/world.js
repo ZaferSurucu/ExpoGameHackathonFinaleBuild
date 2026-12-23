@@ -21,7 +21,7 @@ export class World {
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 260);
     this.quality = Math.min(devicePixelRatio || 1, 1.5);
     this.bit = Array.from({ length: BITS }, () => ({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3() }));
-    this.bitAt = 0; this.punch = 0; this.perfect = 0; this.hop = 0; this.hopDir = 0;
+    this.bitAt = 0; this.punch = 0; this.perfect = 0; this.bump = 0; this.hop = 0; this.hopDir = 0;
     this.speed = 42;                     // birim/sn, şarkıya göre değişir
     this.shape = 0; this.x = 0; this.slow = this.seen = 0;
     addEventListener('resize', () => this.resize());
@@ -50,6 +50,15 @@ export class World {
     this.arrows = [];
     this.arrowGeo = [arrowShape(0.11), arrowShape(0)];
     this.arrowMat = [0x120c18, 0xffffff].map((c) => new THREE.MeshBasicMaterial({ color: c, fog: false, side: THREE.DoubleSide }));
+    this.wallPool = []; this.wallLive = [];
+    this.plateGeo = new THREE.BoxGeometry(0.22, 2.5, 2.6);
+    this.plateMat = new THREE.MeshBasicMaterial({ color: T.track.line });
+    this.frameMat = new THREE.MeshBasicMaterial({ color: T.track.floor });  // desenli duvarda panel kaybolmasın
+    // Yeni kademede oyuncudan ufka koşan ışık halkaları; yolun üstüne binmez.
+    this.waves = [0, 1, 2].map(() => {
+      const m = new THREE.Mesh(new THREE.TorusGeometry(8.6, 0.16, 6, 48), new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, fog: false }));
+      m.position.y = 1.5; m.visible = false; m.userData.age = 9; g.add(m); return m;
+    });
     this.shadowGeo = new THREE.CircleGeometry(0.95, 24).rotateX(-Math.PI / 2);
     this.shadowMat = new THREE.MeshBasicMaterial({ color: T.shadow ?? 0, transparent: true, opacity: 0.28, depthWrite: false });
     this.lineMat = T.outline ? new THREE.MeshBasicMaterial({ color: T.outline, side: THREE.BackSide }) : null;
@@ -94,7 +103,7 @@ export class World {
     this.root.traverse(drop);
     [...this.pool, ...this.ghosts].flat().forEach((m) => m.traverse(drop));
     this.tailMats.forEach((m) => m.dispose());
-    [...this.arrowGeo, ...this.arrowMat].forEach((m) => m.dispose());
+    [...this.arrowGeo, ...this.arrowMat, this.plateGeo, this.plateMat, this.frameMat].forEach((m) => m.dispose());
     this.composer.passes.forEach((p) => p.dispose?.());
     this.composer.dispose();
   }
@@ -175,15 +184,43 @@ export class World {
     } else n.mesh = this.take(n.shape);
     this.root.add(n.mesh);
     if (n.arrow) {
-      n.sign = this.arrows.pop();
-      if (!n.sign) {
-        n.sign = new THREE.Group();
-        this.arrowGeo.forEach((g, i) => { const m = new THREE.Mesh(g, this.arrowMat[i]); m.position.z = i * 0.03; n.sign.add(m); });
-      }
+      n.sign = this.arrows.pop() || this.arrow();
       n.sign.rotation.z = n.arrow > 0 ? 0 : Math.PI;
       this.root.add(n.sign);
     }
     if (n.path.length || n.end > n.t) { n.tail = this.tail(n); this.root.add(n.tail); }
+  }
+  arrow() {
+    const g = new THREE.Group();
+    this.arrowGeo.forEach((geo, i) => { const m = new THREE.Mesh(geo, this.arrowMat[i]); m.position.z = i * 0.03; g.add(m); });
+    return g;
+  }
+  drawWalls(walls, t) {
+    this.wallLive = this.wallLive.filter((w) => {
+      if (walls.includes(w)) return true;
+      this.root.remove(w.mesh); this.wallPool.push(w.mesh); w.mesh = null; return false;
+    });
+    for (const w of walls) {
+      if (!w.mesh) {
+        w.mesh = this.wallPool.pop();
+        if (!w.mesh) {
+          w.mesh = new THREE.Group();
+          const a = this.arrow(); a.position.z = 1.4; a.scale.setScalar(1.15);
+          const frame = new THREE.Mesh(this.plateGeo, this.frameMat); frame.scale.set(1, 1.24, 1.24);
+          w.mesh.add(new THREE.Mesh(this.plateGeo, this.plateMat), a, frame);
+        }
+        w.mesh.children[1].rotation.z = -w.side * Math.PI / 2;
+        w.mesh.children[0].position.x = w.side * 0.95;
+        w.mesh.children[2].position.x = w.side * 1.05;
+        this.root.add(w.mesh); this.wallLive.push(w);
+      }
+      w.mesh.position.set(w.side * 5.5, 1.5, -(w.t - t) * this.speed);
+    }
+  }
+  clearWalls() { this.drawWalls([], 0); }
+  wave(color) {
+    const m = this.waves.reduce((a, b) => (a.userData.age > b.userData.age ? a : b));
+    m.userData.age = 0; m.material.color.set(color);
   }
   tail(n) {
     const pts = [], add = (t, lane) => pts.push(new THREE.Vector3((lane - 1) * LANE_W, 0.75, -(t - n.t) * this.speed));
@@ -234,9 +271,11 @@ export class World {
     halo.material.color.copy(c).lerp(WHITE, this.perfect);
     this.perfect *= Math.exp(-dt * 7);
     laneGlow.material.color.copy(c);
-    const x = (lane - 1) * LANE_W, dx = x - player.position.x;
-    this.x = player.position.x += dx * ease;
-    player.rotation.z = -dx * 0.13;
+    const x = (lane - 1) * LANE_W, dx = x - this.x;
+    this.x += dx * ease;
+    this.bump *= Math.exp(-dt * 15);
+    player.position.x = this.x + this.bump;
+    player.rotation.z = -dx * 0.13 - this.bump * 0.35;
     this.punch *= Math.exp(-dt * 13);
     player.scale.set(1 + this.punch * 0.28, 1 - this.punch * 0.16, 1 + this.punch * 0.28);
     this.hop = Math.max(0, this.hop - dt / 0.2);
@@ -247,6 +286,10 @@ export class World {
     halo.position.x = player.position.x; halo.scale.setScalar(1 + this.punch * 0.5 + this.perfect * 1.1);
     laneGlow.position.x += (x - laneGlow.position.x) * ease;
 
+    for (const w of this.waves) {
+      const k = (w.userData.age += dt) / 0.9;
+      w.visible = k < 1; w.position.z = 2 - k * 95; w.material.opacity = Math.max(0, 1 - k) * 0.9;
+    }
     this.bit.forEach((b, i) => {
       if (b.life <= 0) return;
       b.life -= dt; b.p.addScaledVector(b.v, dt); b.v.y -= 16 * dt;
@@ -303,6 +346,7 @@ export class World {
     this.camera.position.set(this.x * 0.22, 5.3, 8.2 - pulse * 0.18);
     this.camera.lookAt(this.x * 0.12, 1.2, -10);
     if (this.post) this.post.uniforms.time.value = t;
+    if (this.stale) { this.stale = false; this.resize(); }  // çizimden hemen önce, yoksa bir kare siyah kalır
     this.composer.render();
   }
 
@@ -311,7 +355,7 @@ export class World {
     if (raw < 0.25) { this.seen++; if (raw > 0.0215) this.slow++; }
     if (this.seen < 120) return;
     if (this.slow > 70) {
-      if (this.quality > 0.8) { this.quality = Math.max(0.75, this.quality - 0.35); this.resize(); }
+      if (this.quality > 0.8) { this.quality = Math.max(0.75, this.quality - 0.35); this.stale = true; }
       else if (this.bloom) this.bloom.enabled = false;
     }
     this.seen = this.slow = 0;

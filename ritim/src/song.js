@@ -278,10 +278,10 @@ const toBars = (sections, scale = SCALE) => sections.flatMap((sec, si) => {
 const HARD_RULES = { bpm: 150, perLap: 10, speed: 42, approach: 1.9, early: 0.07, late: 0.08, lives: 1 };
 export const SONGS = {
   classic: { ...HARD_RULES, bars: toBars(CLASSIC), starts: [] },
-  plus: { ...HARD_RULES, bars: toBars(PLUS), mix: true, arrows: ARROWS, ghosts: 1, starts: ['a3', 'drop', 'brk', 'c', 'drop2'] },
+  plus: { ...HARD_RULES, bars: toBars(PLUS), mix: true, arrows: ARROWS, ghosts: 1, walls: 0.75, rank: 300, starts: ['a3', 'drop', 'brk', 'c', 'drop2'] },
   easy: {
     bpm: 110, perLap: 6, speed: 33, approach: 2.7, early: 0.11, late: 0.13, lives: 3,
-    bars: toBars(EASY, PENTA), mix: true, arrows: { e3: 0.15, e5: 0.3 }, ghosts: 0.5, starts: ['e2', 'e3', 'e4', 'e5'],
+    bars: toBars(EASY, PENTA), mix: true, arrows: { e3: 0.15, e5: 0.3 }, ghosts: 0.5, walls: 0.7, rank: 150, starts: ['e2', 'e3', 'e4', 'e5'],
   },
 };
 
@@ -317,6 +317,23 @@ function placeArrows(notes, lap, beat, rates) {
   });
 }
 
+// Duvar panelleri: oyuncu zaten kenardayken, iki şekil arasındaki boşluğa konur.
+// Kaçırmanın cezası yoktur, sıradaki şekle yetişmeyi de zorlaştırmaz.
+function placeWalls(notes, lap, slot, rate) {
+  const walls = [];
+  notes.forEach((after, i) => {
+    const before = notes[i - 1];
+    if (!before) return;
+    const lane = laneAt(before, before.end), slots = Math.round((after.t - before.end) / slot);
+    if (lane === 1 || dice(after.key, lap, 9.1) >= rate) return;
+    const k = Math.max(1, Math.floor(slots / 2)), room = (slots - k) * slot;
+    if (slots - k < 1 || (after.lane !== lane && room < 0.36)) return;
+    if ((before.arrow && k * slot < 0.3) || (after.arrow && room < 0.36)) return;
+    walls.push({ t: before.end + k * slot, side: lane === 0 ? -1 : 1 });
+  });
+  return walls;
+}
+
 export const lapBpm = (song, lap) => song.bpm + lap * song.perLap;
 
 // Bir turu gerçek zamana döker. Her yeni tur daha hızlıdır ve şekiller kayar,
@@ -345,7 +362,8 @@ export function buildLap(song, lap, t0, fromBar = 0) {
     }
   });
   if (song.mix) { if (lap) scatterGhosts(notes, lap, song.ghosts); placeArrows(notes, lap, s16 * 4, song.arrows); }
-  return { lap, t0, end: t0 + bars.length * bl, steps, notes, beats, fullStart: t0 - (all.length - bars.length) * bl };
+  const walls = song.mix ? placeWalls(notes, lap, s16 * 2, song.walls) : [];
+  return { lap, t0, end: t0 + bars.length * bl, steps, notes, beats, walls, fullStart: t0 - (all.length - bars.length) * bl };
 }
 
 export const laneAt = (n, t) => { let l = n.lane; for (const p of n.path) if (p.t <= t) l = p.lane; return l; };

@@ -7,6 +7,7 @@ const NAMES = ['küp', 'küre', 'kapsül'];
 // Deneme sürümü (deneme.html) "plus" şarkısını, seriyi ve tam vuruşu açar.
 const PLUS = document.body.dataset.song === 'plus';
 const ARROW_EARLY = 0.14, ARROW_LATE = 0.1;   // oklu şekilde yukarı/aşağıya basma payı (sn)
+const WALL_SLACK = 0.12;              // duvar paneline basma payı (sn, iki yana)
 const PERFECT = 0.05;                 // tam vuruş aralığı (sn, iki yana)
 const SLACK = 0.11;                   // kuyruk koridor değiştirirken tanınan pay (sn)
 const LAYERS = [[15, 'Marakas'], [40, 'Arpej'], [80, 'İkinci ses'], [140, 'Koro']];
@@ -41,6 +42,22 @@ function setShape(i) {
   sample(); shape = i; world.morphTo(i);
   sample(); paintKeys();
 }
+// Kenardayken dışa basmak boşa gitmez: panel varsa zil ve puan, yoksa küçük bir davul sesi.
+function move(dir) {
+  if (lane + dir >= 0 && lane + dir <= 2) { setLane(lane + dir); return; }
+  if (!PLUS || (state !== 'play' && state !== 'menu')) return;
+  world.bump = dir * 0.95;
+  const now = state === 'menu' ? clock : audioNow() - inputLag;
+  const w = wallsNear().find((x) => x.side === dir && !x.hit && Math.abs(now - x.t) <= WALL_SLACK);
+  if (w) {
+    w.hit = true;
+    world.burst(dir * 5.2, shape, 14, true);
+  }
+  if (state === 'menu') return;
+  if (!w) { synth.tap(run.bus, dir); return; }
+  synth.bell(run.bus, dir); run.walls++; gain(20); keepBest(); showScore();
+}
+const wallsNear = () => run.laps.flatMap((l) => l.walls.filter((w) => !w.hit && w.t > clock - 0.25 && w.t < clock + song.approach));
 function setLane(i) {
   i = Math.max(0, Math.min(2, i));
   if (i === lane) return;
@@ -65,14 +82,15 @@ function start(fromBar = 0) {
   clock = audioNow();
   state = 'play'; deadFor = 0; world.show(true);
   $('menu').hidden = $('paused').hidden = true; $('hud').hidden = false;
-  say(''); setStreak(0); showLives(); if (PLUS) $('perfect').textContent = '';
+  say(''); setStreak(0); showLives();
+  if (PLUS) { $('perfect').textContent = ''; shownScore = 0; paintRank(); $('rr').classList.remove('beaten'); }
   showScore(); paintKeys(); schedule();
   document.activeElement?.blur();
 }
 function newRun(t0, fromBar) {
   const first = buildLap(song, 0, t0, fromBar);
   first.beats.forEach((b, i) => { b.n = i; });
-  return { laps: [first], step: 0, stepLap: 0, live: [], spawn: 0, spawnLap: 0, score: 0, hit: 0, miss: 0, streak: 0, level: 0, perfect: 0 };
+  return { laps: [first], step: 0, stepLap: 0, live: [], spawn: 0, spawnLap: 0, score: 0, hit: 0, miss: 0, streak: 0, level: 0, perfect: 0, walls: 0, rank: 0, target: best };
 }
 // Menünün arkasında oyun sessizce kendi kendine oynar.
 function demo(fromBar = 6) {
@@ -81,6 +99,7 @@ function demo(fromBar = 6) {
 function dropRun() {
   if (!run) return;
   run.live.forEach((n) => { world.free(n); world.dropTail(n); });
+  world.clearWalls();
   if (run.bus && !run.killed) { run.killed = true; synth.kill(run.bus); }
   run = null;
 }
@@ -142,7 +161,7 @@ function pressed(key) {
   if (n) { n.perfect = true; if (n.done) perfect(); }
 }
 function perfect() {
-  run.perfect++; run.score += 10; world.perfect = 1;
+  run.perfect++; gain(10); world.perfect = 1;
   $('perfect').textContent = `Tam vuruş ${run.perfect}`;
   if (!calm) $('perfect').animate([{ scale: 1.25 }, { scale: 1 }], 180);
   showScore();
@@ -168,6 +187,8 @@ function pressArrow(dir) {
 const lateBy = (n) => Math.max(song.late, n.arrow ? ARROW_LATE : 0);
 
 function autopilot() {
+  const w = wallsNear().find((x) => clock >= x.t && (x.side + 1) === lane);
+  if (w) move(w.side);
   const h = run.live.find((x) => x.held);
   if (h) setLane(laneAt(h, clock + 0.05));
   const n = run.live.find((x) => !x.done);
@@ -207,14 +228,18 @@ function follow(n, dt) {
   if (n.bad > 0.1) { n.held = false; miss(n, true); return; }
   if (n.ticks.length && clock >= n.ticks[0]) {
     n.ticks.shift(); world.punch = 0.4; world.burst(world.x, n.shape, 3, false);
-    if (state === 'play') { run.score += 10; keepBest(); showScore(); }
+    if (state === 'play') { gain(10); keepBest(); showScore(); }
   }
 }
 function keepBest() {
+  if (PLUS && mode === 'hard' && !run.beaten && run.target > 0 && run.score > run.target) {
+    run.beaten = true; say('Yeni rekor!', 1200); world.wave(0xffc83d);
+    $('rr').classList.add('beaten');
+  }
   if (mode === 'hard' && run.score > best) { best = run.score; store.set(bestKey(), best); }
 }
 function collect(n) {
-  n.done = true; run.hit++; run.score += 10; world.punch = 0.75;
+  n.done = true; run.hit++; gain(10); world.punch = 0.75;
   world.free(n); n.held = n.end > n.t;
   world.burst((n.lane - 1) * LANE_W, n.shape, 9, false);
   if (state === 'menu') { if (n.arrow) world.leap(n.arrow); return; }
@@ -245,6 +270,58 @@ function miss(n, dropped) {
 }
 const cap = (s) => s[0].toLocaleUpperCase('tr') + s.slice(1);
 
+/* ---------- puan ---------- */
+// Puan kademelerden geçer. Her kademenin rengi var: sayı o renge döner, tünelden aynı renkte
+// bir ışık geçer ve akorda tırmanan kısa bir melodi çalar.
+const RANKS = [['Uyanış', 200], ['Kıvılcım', 165], ['Işık', 95], ['Alev', 42], ['Yıldız', 18], ['Kuyruklu yıldız', 345], ['Nova', 305], ['Süpernova', 265]];
+const RANK_AT = [0, 1, 2.4, 4.2, 6.5, 9.5, 13.5, 18.5];
+const rankFloor = (i) => song.rank * RANK_AT[i];
+// Koyu zeminli temada açık, açık zeminli temada koyu ton okunur.
+const lightInk = () => { const n = parseInt(world.theme.css.ink.slice(1), 16); return (n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 > 128; };
+const rankColor = (i) => `hsl(${RANKS[i][1]} 95% ${lightInk() ? 66 : 36}%)`;
+let shownScore = 0;
+
+function gain(points) {
+  run.score += points;
+  if (!PLUS || state === 'menu') return;
+  while (run.rank < RANKS.length - 1 && run.score >= rankFloor(run.rank + 1)) rankUp();
+  flyPoints(points);
+}
+function rankUp() {
+  run.rank++;
+  world.wave(`hsl(${RANKS[run.rank][1]}, 95%, 60%)`); synth.rise(run.bus, run.rank);
+  paintRank(); say(`${RANKS[run.rank][0]}!`, 900);
+  if (!calm) $('l').animate([{ scale: 1.32 }, { scale: 0.96 }, { scale: 1 }], { duration: 420, easing: 'ease-out' });
+}
+function paintRank() {
+  $('hud').style.setProperty('--rank', rankColor(run.rank));
+  $('rankName').textContent = RANKS[run.rank][0];
+}
+// Şeklin renginde bir nokta oyuncudan puana uçar, varınca sayı zıplar.
+function flyPoints(points) {
+  if (calm) return;
+  const to = $('score').getBoundingClientRect(), dot = document.createElement('i');
+  dot.className = 'fly'; dot.textContent = `+${points}`;
+  dot.style.color = `var(--${'krp'[shape]})`;
+  $('hud').append(dot);
+  const x = innerWidth * (0.5 + (lane - 1) * 0.12), y = innerHeight * 0.66, tx = to.right + 6, ty = to.top + 8;
+  dot.animate([
+    { transform: `translate(${x}px,${y}px) scale(.7)`, opacity: 0 },
+    { transform: `translate(${(x + tx) / 2 - innerWidth * 0.12}px,${(y + ty) / 2}px) scale(1)`, opacity: 0.9, offset: 0.45 },
+    { transform: `translate(${tx}px,${ty}px) scale(1)`, opacity: 1, offset: 0.8 },
+    { transform: `translate(${tx}px,${ty - 14}px) scale(1)`, opacity: 0 }], { duration: 620, easing: 'ease-in-out' })
+    .finished.then(() => dot.remove(), () => dot.remove());
+  $('score').animate([{ scale: 1 }, { scale: 1.16 }, { scale: 1 }], { duration: 170, delay: 440 });
+}
+// Sayı hedefe doğru akarak artar, altındaki çubuk sonraki kademeye kalan yolu gösterir.
+function rollScore(dt) {
+  if (!PLUS || !run) return;
+  shownScore = Math.min(run.score, shownScore + Math.max(1, (run.score - shownScore) * Math.min(1, dt * 11)));
+  $('score').textContent = Math.round(shownScore);
+  const a = rankFloor(run.rank), b = run.rank < RANKS.length - 1 ? rankFloor(run.rank + 1) : null;
+  $('rankFill').style.transform = `scaleX(${b ? Math.min(1, (shownScore - a) / (b - a)) : 1})`;
+}
+
 /* ---------- arayüz ---------- */
 let sayTimer;
 function say(text, ms) {
@@ -262,7 +339,7 @@ function showLives() {
   $('lives').textContent = `Can ${'●'.repeat(left)}${'○'.repeat(song.lives - left)}`;
 }
 function showScore() {
-  $('score').textContent = run ? run.score : 0;
+  if (!PLUS) $('score').textContent = run ? run.score : 0;
   $('best').textContent = mode === 'hard' ? best : `${run ? run.miss : 0} hata`;
   $('bestLabel').textContent = mode === 'hard' ? 'Rekor' : 'Antrenman';
 }
@@ -342,14 +419,14 @@ $('hard').onclick = () => setMode('hard');
 $('easy').onclick = () => setMode('easy');
 $('offset').oninput = (e) => setOffset(+e.target.value);
 document.querySelectorAll('[data-shape]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); atEventTime(e, () => { setShape(+b.dataset.shape); pressed('s' + b.dataset.shape); }); }));
-document.querySelectorAll('[data-move]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); atEventTime(e, () => { setLane(lane + +b.dataset.move); pressed('m' + b.dataset.move); }); }));
+document.querySelectorAll('[data-move]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); atEventTime(e, () => { move(+b.dataset.move); pressed('m' + b.dataset.move); }); }));
 
 document.querySelectorAll('[data-arrow]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); atEventTime(e, () => { pressArrow(+b.dataset.arrow); pressed('a' + b.dataset.arrow); }); }));
 
 const KEYS = {
   ArrowUp: () => pressArrow(1), KeyW: () => pressArrow(1), ArrowDown: () => pressArrow(-1), KeyS: () => pressArrow(-1),
-  ArrowLeft: () => setLane(lane - 1), KeyA: () => setLane(lane - 1),
-  ArrowRight: () => setLane(lane + 1), KeyD: () => setLane(lane + 1),
+  ArrowLeft: () => move(-1), KeyA: () => move(-1),
+  ArrowRight: () => move(1), KeyD: () => move(1),
   Digit1: () => setShape(0), Numpad1: () => setShape(0), KeyJ: () => setShape(0),
   Digit2: () => setShape(1), Numpad2: () => setShape(1), KeyK: () => setShape(1),
   Digit3: () => setShape(2), Numpad3: () => setShape(2), KeyL: () => setShape(2),
@@ -393,7 +470,8 @@ function frame(now) {
 }
 function tick(dt) {
   if (state === 'dead') { deadFor += dt; if (deadFor > 1.15) start(1); }
-  else { advance(dt); if (state === 'play') showProgress(); }
+  else { advance(dt); if (state === 'play') { showProgress(); rollScore(dt); } }
+  if (PLUS) world.drawWalls(wallsNear(), clock);
   world.update(dt, lane);
   world.draw(clock, beatsNear(clock), run.live);
 }
