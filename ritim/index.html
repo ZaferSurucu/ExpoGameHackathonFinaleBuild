@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>GEON Ritim</title>
+<meta name="claude:search" content="Üç koridorlu neon tünelde geçen zor bir ritim oyunu. Oyuncu ok tuşlarıyla koridor, 1-2-3 ile küp, küre ve kapsül arasında geçer ve gelen her şekli aynı şekle girerek toplar. Her şekil şarkının bir notasıdır. A neon rhythm runner, shape matching music game.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600&family=Tilt+Neon&display=swap">
+<style>
+:root{color-scheme:dark;--red:#ff3b5c;--k:#ff6fe6;--r:#f5f75a;--p:#7a93ff;--ink:#fff1f3;--dim:#cfaeb6}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;background:#040207;color:var(--ink);font:17px/1.5 Outfit,system-ui,sans-serif;overflow:hidden;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block}
+#flash{position:fixed;inset:0;background:var(--red);opacity:0;pointer-events:none}
+button{font:inherit;color:inherit;background:none;border:2px solid #7a3344;border-radius:10px;min-height:46px;padding:8px 18px;cursor:pointer}
+button:hover{border-color:var(--red)}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+.neon{font-family:"Tilt Neon",Outfit,sans-serif;font-weight:400;text-shadow:0 0 18px #ff3b5c,0 0 3px #ff3b5c}
+
+#hud{position:fixed;inset:0;pointer-events:none}
+#bar{position:absolute;inset:0 0 auto;height:4px;background:var(--red);transform-origin:left;transform:scaleX(0)}
+.num{position:absolute;top:16px;font-size:clamp(34px,6vw,60px);line-height:1}
+.num small{display:block;font:14px/1.3 Outfit,sans-serif;color:var(--dim);text-shadow:none;margin-top:6px}
+#l{left:24px}#rr{right:24px;text-align:right}
+#msg{position:absolute;inset:26% 16px auto;text-align:center;font-size:clamp(22px,3.4vw,36px);line-height:1.2}
+#keys{position:absolute;left:0;right:0;bottom:18px;display:flex;justify-content:center;gap:10px;padding:0 14px}
+#keys button{pointer-events:auto;display:flex;align-items:center;gap:9px;background:#040207b0;border-color:#4a2a35;touch-action:none}
+#keys .on{border-color:var(--c);box-shadow:0 0 16px -2px var(--c)}
+.ico{width:18px;height:18px;background:var(--c);flex:none}
+.k{--c:var(--k)}.r{--c:var(--r)}.p{--c:var(--p)}
+.r .ico{border-radius:50%}.p .ico{border-radius:9px;width:13px;height:23px}
+.move{display:none!important;font-size:22px}
+#pauseBtn{position:absolute;top:14px;left:50%;transform:translateX(-50%);pointer-events:auto;font-size:15px;min-height:44px;border-color:transparent;color:var(--dim)}
+
+.sheet{position:fixed;inset:0;display:grid;place-items:center;overflow:auto;padding:20px}
+#menu{background:linear-gradient(90deg,#040207f2,#040207b8 46%,#04020700 78%);justify-items:start;padding:24px clamp(20px,7vw,110px)}
+#menu>div{max-width:430px;display:grid;gap:18px}
+h1{margin:0;font-size:clamp(46px,8vw,84px);line-height:1}
+h2{margin:0;font-size:44px;line-height:1}
+p{margin:0}
+.how{display:grid;gap:10px;margin:0;padding:0;list-style:none}
+.how li{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+kbd{font:600 15px Outfit,sans-serif;border:2px solid var(--c,#a05768);color:var(--c,var(--ink));border-radius:7px;padding:3px 10px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pair button{display:grid;text-align:left;padding:10px 14px}
+.pair span{font-size:14px;color:var(--dim);line-height:1.3}
+.pair [aria-pressed=true]{border-color:var(--red);background:#ff3b5c26}
+#go{background:var(--red);border-color:var(--red);color:#21030a;font-weight:600;font-size:21px;min-height:58px}
+#go:hover{background:#ff6680}
+label{font-size:15px;color:var(--dim);display:grid;gap:4px}
+input[type=range]{width:100%;height:28px;accent-color:var(--red)}
+#paused{background:#040207c8}
+#paused div{display:grid;gap:14px;text-align:center;min-width:240px}
+@media(pointer:coarse){
+  .move{display:flex!important}
+  #keys{gap:7px;padding:0 8px;bottom:12px}
+  #keys button{min-height:68px;flex:1;max-width:110px;justify-content:center;padding:0}
+  #keys b{display:none}
+}
+@media(max-width:700px){#menu{background:#040207cc}}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="flash"></div>
+
+<div id="hud" hidden>
+  <div id="bar"></div>
+  <div class="num neon" id="l"><span id="score">0</span><small id="where"></small></div>
+  <div class="num neon" id="rr"><span id="best">0</span><small id="bestLabel">Rekor</small></div>
+  <button id="pauseBtn">Duraklat (Esc)</button>
+  <div id="msg" class="neon" role="status"></div>
+  <div id="keys">
+    <button class="move" data-move="-1" aria-label="Sola geç" tabindex="-1">◀</button>
+    <button class="k" data-shape="0" aria-label="Küp" tabindex="-1"><b>1</b><i class="ico"></i></button>
+    <button class="r" data-shape="1" aria-label="Küre" tabindex="-1"><b>2</b><i class="ico"></i></button>
+    <button class="p" data-shape="2" aria-label="Kapsül" tabindex="-1"><b>3</b><i class="ico"></i></button>
+    <button class="move" data-move="1" aria-label="Sağa geç" tabindex="-1">▶</button>
+  </div>
+</div>
+
+<main id="menu" class="sheet"><div>
+  <h1 class="neon">GEON Ritim</h1>
+  <p>Gelen şeklin koridoruna geç, aynı şekle gir, topla. Her şekil şarkının bir notası; kaçırırsan o nota çalmaz.</p>
+  <ul class="how">
+    <li><span><kbd>←</kbd> <kbd>→</kbd></span> koridor değiştir</li>
+    <li><span><kbd class="k">1</kbd> küp</span> <span><kbd class="r">2</kbd> küre</span> <span><kbd class="p">3</kbd> kapsül</span></li>
+  </ul>
+  <div class="pair">
+    <button id="hard" aria-pressed="true">Tek can<span>Bir hata, baştan</span></button>
+    <button id="easy" aria-pressed="false">Antrenman<span>Hatada devam eder</span></button>
+  </div>
+  <button id="go" disabled>Yükleniyor</button>
+  <label for="offset"><span>Ses gecikmesi: <output id="offsetOut">0 ms</output>. Şekiller sesten önce geliyorsa artır.</span>
+    <input id="offset" type="range" min="-200" max="300" step="5" value="0"></label>
+</div></main>
+
+<div id="paused" class="sheet" hidden><div>
+  <h2 class="neon">Durdu</h2>
+  <button id="resume">Devam et</button>
+  <button id="quit">Menüye dön</button>
+</div></div>
+
+<div id="fatal" class="sheet" hidden><p>Tarayıcın WebGL'i açamadı. Donanım hızlandırmayı açıp sayfayı yenile.</p></div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

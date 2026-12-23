@@ -1,0 +1,10 @@
+# GEON Ritim
+
+Tarayıcıda çalışan ritimli şekil oyunu. Her şekil, şarkının ana melodisindeki bir notadır.
+
+- `src/song.js`: şarkı ve engel haritası (tek kaynak). Tempo, bölümler ve notalar burada değişir.
+- `src/synth.js`: Web Audio ile üretilen enstrümanlar ve altyapı.
+- `src/main.js`: sahne, kontroller, yakalama kuralları.
+- `vendor/`: three.js 0.170.0 (MIT).
+
+Çalıştırmak için bu klasörde `python -m http.server 8000`, sonra http://localhost:8000. Dosyaya çift tıklamak yetmez, modüller bir sunucu ister.
