@@ -215,7 +215,7 @@ export class Synth {
   // Şarkının bir onaltılığını çalar.
   step(bus, st, level = 0) {
     const { t, s, s16, bar, note } = st;
-    const id = bar.sec.id === 'uzun' ? 'a2' : bar.sec.id, ch = CHORDS[bar.chord], root = ch[0], up = ch.slice(1);
+    const id = bar.sec.id === 'a3' ? 'a2' : bar.sec.id, ch = CHORDS[bar.chord], root = ch[0], up = ch.slice(1);
     const beat = s % 4 === 0, bl = s16 * 16;
     if (note) { note.chord = up; note.gain = this.note(bus, note, level); }
     if (level) this.layers(bus, st, level);
@@ -264,12 +264,6 @@ export class Synth {
       if (s % 2 === 0) this.hat(bus, t, s % 4 ? 0.9 : 0.5);
       if ([0, 3, 6, 10, 12].includes(s)) this.bass(bus, t, root, s16 * 2);
       if (s === 0) this.pad(bus, t, up, bl, 1, 1500);
-    } else if (id === 'soru') {        // soru: neredeyse çıplak, cevap: ritim girer
-      if (beat) this.kick(bus, t, bar.ask ? 0.55 : 0.95);
-      if (bar.ask ? s % 8 === 4 : s % 4 === 2) this.hat(bus, t, 0.9, !bar.ask);
-      if (!bar.ask && s % 8 === 4) this.snare(bus, t, 0.85);
-      if (!bar.ask && !beat && s % 2 === 0) this.bass(bus, t, root, s16 * 1.8);
-      if (s === 0) this.pad(bus, t, up, bl, bar.ask ? 0.6 : 1, bar.ask ? 600 : 1500);
     } else if (id === 'end' && bar.i === 0 && s === 0) {
       this.kick(bus, t); this.crash(bus, t);
       this.pad(bus, t, [root, ...up], bl, 1.4, 1400);

@@ -41,12 +41,10 @@ export class World {
     this.targets = shapeTargets(T.seg ?? 14, T.round ?? 0);
     this.geos = [0, 1, 2].map((i) => this.geometry(i));
     this.mats = this.colors.map((c) => T.material(c));
-    this.pool = [[], [], []]; this.ghosts = [[], [], []]; this.blinds = []; this.asked = [];
+    this.pool = [[], [], []]; this.ghosts = [[], [], []];
     // Kuyruk oyuncunun önünde biter: yakalanan kısmı kesilir.
     const front = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 0)];
     this.tailMats = this.colors.map((c) => Object.assign(T.material(c), { clippingPlanes: front }));
-    this.blindGeo = new THREE.BoxGeometry(LANE_W * 3, 0.16, 0.45);
-    this.blindMat = new THREE.MeshBasicMaterial({ color: T.track.line });
     this.shadowGeo = new THREE.CircleGeometry(0.95, 24).rotateX(-Math.PI / 2);
     this.shadowMat = new THREE.MeshBasicMaterial({ color: T.shadow ?? 0, transparent: true, opacity: 0.28, depthWrite: false });
     this.lineMat = T.outline ? new THREE.MeshBasicMaterial({ color: T.outline, side: THREE.BackSide }) : null;
@@ -89,7 +87,7 @@ export class World {
       o.dispose?.();
     };
     this.root.traverse(drop);
-    [...this.pool, ...this.ghosts, this.blinds].flat().forEach((m) => m.traverse(drop));
+    [...this.pool, ...this.ghosts].flat().forEach((m) => m.traverse(drop));
     this.tailMats.forEach((m) => m.dispose());
     this.composer.passes.forEach((p) => p.dispose?.());
     this.composer.dispose();
@@ -164,10 +162,8 @@ export class World {
     const m = this.pool[i].pop() || this.dress(this.geos[i], this.mats[i]);
     m.scale.setScalar(1); this.root.add(m); return m;
   }
-  // Notanın türüne göre görüntüsü: şekil, hayalet ya da kimliği gizli çizgi.
   spawn(n) {
-    if (n.blind) n.mesh = this.blinds.pop() || new THREE.Mesh(this.blindGeo, this.blindMat);
-    else if (n.ghost) {
+    if (n.ghost) {
       n.mesh = this.ghosts[n.shape].pop() || this.dress(this.geos[n.shape], this.theme.material(this.colors[n.shape]));
       n.mesh.material.transparent = true;
     } else n.mesh = this.take(n.shape);
@@ -183,11 +179,8 @@ export class World {
     for (let i = 1; i < pts.length; i++) path.add(new THREE.LineCurve3(pts[i - 1], pts[i]));
     return new THREE.Mesh(new THREE.TubeGeometry(path, Math.ceil((n.end - n.t) * 60), 0.42, 8), this.tailMats[n.shape]);
   }
-  // Kaçan gizli notanın gerçekte ne olduğunu göster.
-  reveal(n) {
-    if (!n.blind) { if (n.mesh) n.shown = true; return; }
-    this.free(n); n.blind = false; n.ghost = false; n.mesh = this.take(n.shape);
-  }
+  // Kaçan hayaletin nerede olduğunu göster.
+  reveal(n) { n.shown = true; }
   dropTail(n) {
     if (!n.tail) return;
     this.root.remove(n.tail); n.tail.geometry.dispose(); n.tail = null;
@@ -195,22 +188,9 @@ export class World {
   free(note) {
     if (!note.mesh) return;
     this.root.remove(note.mesh);
-    (note.blind ? this.blinds : (note.ghost ? this.ghosts : this.pool)[note.shape]).push(note.mesh);
+    (note.ghost ? this.ghosts : this.pool)[note.shape].push(note.mesh);
     note.mesh = null;
   }
-  // Soru: çalınan notalar yolun üstünde sırayla belirir, en yakındaki ilk sıradakidir.
-  drawAsks(asks, t) {
-    this.asked = this.asked.filter((n) => { if (asks.includes(n) && this.root === n.root) return true; this.free(n); return false; });
-    for (const n of asks) {
-      if (!n.mesh) { n.root = this.root; n.blind = n.ghost = false; n.mesh = this.take(n.shape); this.asked.push(n); }
-      const pop = Math.min(1, (t - n.t) / 0.08), out = Math.min(1, Math.max(0, (n.until - t) / 0.08));
-      n.mesh.position.set((n.lane - 1) * LANE_W, 1.5 + n.order * 0.35, -6 - n.order * 6.5);
-      n.mesh.scale.setScalar(Math.max(0.01, (1 + n.order * 0.2) * pop * out * (1 + 0.35 * Math.exp(-(t - n.t) * 9))));
-      n.mesh.rotation.y = 0;
-    }
-  }
-  clearAsks() { this.asked.forEach((n) => this.free(n)); this.asked = []; }
-
   morphTo(i) {
     const { position, normal } = this.player.geometry.attributes;
     this.morph.from[0].set(position.array); this.morph.from[1].set(normal.array);
@@ -279,7 +259,6 @@ export class World {
     for (const n of live) {
       if (n.tail) n.tail.position.z = -(n.t - t) * SPEED;
       if (!n.mesh) continue;
-      if (n.blind) { n.mesh.position.set(0, 0.1, -(n.t - t) * SPEED); continue; }
       if (n.ghost) {
         const a = n.shown ? 1 : Math.min(1, Math.max(0, (n.t - t - FADE_TO) / (FADE_FROM - FADE_TO)));
         n.mesh.material.opacity = a; n.mesh.visible = a > 0.01;

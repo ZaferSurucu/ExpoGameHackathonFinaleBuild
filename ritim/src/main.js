@@ -60,7 +60,7 @@ function start(fromBar = 0) {
   clock = audioNow();
   state = 'play'; deadFor = 0; world.show(true);
   $('menu').hidden = $('paused').hidden = true; $('hud').hidden = false;
-  say(''); turn = ''; setStreak(0); if (PLUS) $('perfect').textContent = '';
+  say(''); setStreak(0); if (PLUS) $('perfect').textContent = '';
   showScore(); paintKeys(); schedule();
   document.activeElement?.blur();
 }
@@ -76,7 +76,6 @@ function demo(fromBar = 6) {
 function dropRun() {
   if (!run) return;
   run.live.forEach((n) => { world.free(n); world.dropTail(n); });
-  world.clearAsks();
   if (run.bus && !run.killed) { run.killed = true; synth.kill(run.bus); }
   run = null;
 }
@@ -184,7 +183,6 @@ function advance(dt) {
     if (n.tail && (n.missed || clock > n.end)) world.dropTail(n);
   }
   run.live = run.live.filter((n) => !n.done || n.tail || clock < n.t + 0.15);
-  if (PLUS) showAsks();
 }
 // Uzun nota: kuyruk bitene kadar şekli koru, kuyrukla birlikte koridor değiştir.
 function follow(n, dt) {
@@ -196,15 +194,6 @@ function follow(n, dt) {
     n.ticks.shift(); world.punch = 0.4; world.burst(world.x, n.shape, 3, false);
     if (state === 'play') { run.score += 10; keepBest(); showScore(); }
   }
-}
-let turn = '';
-function showAsks() {
-  const now = [];
-  for (const l of run.laps) for (const n of l.asks) if (clock >= n.t && clock < n.until) now.push(n);
-  world.drawAsks(now, clock);
-  const answering = run.live.some((n) => n.blind && !n.done && n.t - clock < 0.7);
-  const next = state !== 'play' ? '' : answering ? 'Sıra sende' : now.length ? 'Dinle' : '';
-  if (next !== turn) { turn = next; say(next, next ? 1300 : 0); }
 }
 function keepBest() {
   if (mode === 'hard' && run.score > best) { best = run.score; store.set('best', best); }
