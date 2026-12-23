@@ -7,7 +7,7 @@ Tarayıcıda çalışan ritimli şekil oyunu. Her şekil, şarkının ana melodi
 - `src/main.js`: sahne, kontroller, yakalama kuralları.
 - `vendor/`: three.js 0.170.0 (MIT).
 
-Çalıştırmak için bu klasörde `python -m http.server 8000`, sonra http://localhost:8000. Dosyaya çift tıklamak yetmez, modüller bir sunucu ister.
+Windows'ta `OyunuAc.bat` dosyasına çift tıklamak yeter, deneme sürümü tarayıcıda açılır. Başka sistemde çalıştırmak için bu klasörde `python -m http.server 8000`, sonra http://localhost:8000. Dosyaya çift tıklamak yetmez, modüller bir sunucu ister.
 
 ## Tasarımlar
 
