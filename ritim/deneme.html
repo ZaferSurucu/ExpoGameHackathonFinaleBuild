@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>GEON Ritim deneme</title>
-<meta name="claude:search" content="Üç koridorlu ritim oyununun yeni oynanış denemesi: şarkıya karışmış uzun notalar ve hayalet şekiller, seri yaptıkça şarkıya eklenen enstrümanlar ve tam vuruş puanı. Menüden on görünümden biri seçilir. Rhythm runner prototype with hold notes, vanishing notes and streak layers.">
+<meta name="claude:search" content="Üç koridorlu ritim oyununun yeni oynanış denemesi: şarkıya karışmış uzun notalar, yukarı aşağı oklu ve hayalet şekiller, seri yaptıkça şarkıya eklenen enstrümanlar ve tam vuruş puanı. Menüden on görünümden biri seçilir. Rhythm runner prototype with hold notes, arrow notes, vanishing notes and streak layers.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600&family=Tilt+Neon&family=Lilita+One&family=Archivo+Black&family=Caveat+Brush&family=Lemonada:wght@600&family=Comfortaa:wght@700&family=Baloo+2:wght@800&family=Pixelify+Sans:wght@600&family=Grenze+Gotisch:wght@700&family=Righteous&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -21,6 +21,7 @@
   <div class="num neon" id="rr"><span id="best">0</span><small id="bestLabel">Rekor</small></div>
   <button id="pauseBtn">Duraklat (Esc)</button>
   <div id="msg" class="neon" role="status"></div>
+  <div id="updown"><button data-arrow="1" aria-label="Yukarı" tabindex="-1">▲</button><button data-arrow="-1" aria-label="Aşağı" tabindex="-1">▼</button></div>
   <div id="keys">
     <button class="move" data-move="-1" aria-label="Sola geç" tabindex="-1">◀</button>
     <button class="k" data-shape="0" aria-label="Küp" tabindex="-1"><b>1</b><i class="ico"></i></button>
@@ -34,6 +35,7 @@
   <h1 class="neon">GEON Ritim</h1>
   <ul class="new">
     <li><b>Uzun nota</b> Kuyruk bitene kadar o şekilde kal, kuyruk kayarsa sen de kay.</li>
+    <li><b>Oklu şekil</b> Alırken okun yönüne de bas: <kbd>↑</kbd> ya da <kbd>↓</kbd>.</li>
     <li><b>Hayalet</b> Şekil yaklaşınca görünmez olur, aklında tut.</li>
     <li><b>Seri</b> Hatasız gittikçe şarkıya enstrüman eklenir.</li>
     <li><b>Tam vuruş</b> Tuşa tam vuruşta bas, iki kat puan al. Doğru şekildeysen aynı tuş da sayılır.</li>
@@ -43,7 +45,7 @@
     <button id="easy" aria-pressed="false">Antrenman<span>Hatada devam eder</span></button>
   </div>
   <div id="sections" hidden role="group" aria-label="Başlangıç bölümü">
-    <button data-from="" aria-pressed="true">Baştan</button><button data-from="drop" aria-pressed="false">Patlama</button><button data-from="brk" aria-pressed="false">Nefes</button><button data-from="c" aria-pressed="false">Taramalı</button><button data-from="drop2" aria-pressed="false">Son patlama</button>
+    <button data-from="" aria-pressed="true">Baştan</button><button data-from="a3" aria-pressed="false">Hızlanma</button><button data-from="drop" aria-pressed="false">Patlama</button><button data-from="brk" aria-pressed="false">Nefes</button><button data-from="c" aria-pressed="false">Taramalı</button><button data-from="drop2" aria-pressed="false">Son patlama</button>
   </div>
   <button id="go" disabled>Yükleniyor</button>
   <div class="theme"><button id="prevT" aria-label="Önceki tema">←</button><span>Tema: <b id="tName"></b></span><button id="nextT" aria-label="Sonraki tema">→</button></div>

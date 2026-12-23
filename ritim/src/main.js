@@ -8,6 +8,7 @@ const NAMES = ['küp', 'küre', 'kapsül'];
 const PLUS = document.body.dataset.song === 'plus';
 const BARS = SONGS[PLUS ? 'plus' : 'classic'];
 const APPROACH = 1.9;
+const ARROW_EARLY = 0.14, ARROW_LATE = 0.1;   // oklu şekilde yukarı/aşağıya basma payı (sn)
 const PERFECT = 0.05;                 // tam vuruş aralığı (sn, iki yana)
 const SLACK = 0.11;                   // kuyruk koridor değiştirirken tanınan pay (sn)
 const LAYERS = [[15, 'Marakas'], [40, 'Arpej'], [80, 'İkinci ses'], [140, 'Koro']];
@@ -122,7 +123,7 @@ const matches = (n) => n.lane === lane && n.shape === shape;
 function sample() {
   if (state !== 'play' || !run) return;
   const now = audioNow() - inputLag;
-  for (const n of run.live) if (!n.done && now >= n.t - EARLY && now <= n.t + LATE && matches(n)) n.ok = true;
+  for (const n of run.live) if (!n.done && now >= n.t - EARLY && now <= n.t + lateBy(n) && matches(n)) n.ok = true;
 }
 
 // Tuşa vuruş anında basmak "tam" sayılır. Şekil zaten doğruysa aynı tuşa basmak da olur,
@@ -152,12 +153,22 @@ function setStreak(v) {
   [...$('layers').children].forEach((e, i) => e.classList.toggle('on', i < level));
 }
 
+function pressArrow(dir) {
+  if (!PLUS) return;
+  world.leap(dir);
+  if (state !== 'play') return;
+  const now = audioNow() - inputLag;
+  const n = run.live.find((x) => x.arrow === dir && !x.done && now >= x.t - ARROW_EARLY && now <= x.t + ARROW_LATE);
+  if (n) n.arrowOk = true;
+}
+const lateBy = (n) => (n.arrow ? ARROW_LATE : LATE);
+
 function autopilot() {
   const h = run.live.find((x) => x.held);
   if (h) setLane(laneAt(h, clock + 0.05));
   const n = run.live.find((x) => !x.done);
   if (!n || n.t - clock > 0.17) return;
-  setLane(n.lane); setShape(n.shape); n.ok = true;
+  setLane(n.lane); setShape(n.shape); n.ok = n.arrowOk = true;
 }
 function advance(dt) {
   clock += dt;
@@ -175,8 +186,8 @@ function advance(dt) {
   }
   sample();
   for (const n of run.live) {
-    if (!n.done && n.ok && clock >= n.t) collect(n);
-    else if (!n.done && clock > n.t + LATE) { miss(n); if (state === 'dead') return; }
+    if (!n.done && n.ok && (!n.arrow || n.arrowOk) && clock >= n.t) collect(n);
+    else if (!n.done && clock > n.t + lateBy(n)) { miss(n); if (state === 'dead') return; }
     if (n.held) follow(n, dt);
     if (state === 'dead') return;
     if (n.done && clock > n.t + 0.15) world.free(n);
@@ -202,7 +213,7 @@ function collect(n) {
   n.done = true; run.hit++; run.score += 10; world.punch = 0.75;
   world.free(n); n.held = n.end > n.t;
   world.burst((n.lane - 1) * LANE_W, n.shape, 9, false);
-  if (state === 'menu') return;
+  if (state === 'menu') { if (n.arrow) world.leap(n.arrow); return; }
   setStreak(run.streak + 1);
   if (n.perfect) perfect();
   keepBest(); showScore();
@@ -213,6 +224,7 @@ function miss(n, dropped) {
   run.miss++; setStreak(0);
   if (n.gain) n.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.01);
   const why = dropped ? (n.shape !== shape ? 'Kuyruk bitmeden şekil değiştirdin' : 'Kuyruğun koridorundan çıktın')
+    : n.ok ? `${n.arrow > 0 ? 'Yukarı' : 'Aşağı'} oka basman gerekiyordu`
     : n.lane !== lane && n.shape !== shape ? `${cap(NAMES[n.shape])} gerekiyordu, koridor da yanlıştı`
     : n.shape !== shape ? `${cap(NAMES[n.shape])} gerekiyordu, sen ${NAMES[shape]} oldun`
       : `${cap(NAMES[n.shape])} başka koridordaydı`;
@@ -306,7 +318,10 @@ $('offset').oninput = (e) => setOffset(+e.target.value);
 document.querySelectorAll('[data-shape]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); atEventTime(e, () => { setShape(+b.dataset.shape); pressed('s' + b.dataset.shape); }); }));
 document.querySelectorAll('[data-move]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); atEventTime(e, () => { setLane(lane + +b.dataset.move); pressed('m' + b.dataset.move); }); }));
 
+document.querySelectorAll('[data-arrow]').forEach((b) => b.addEventListener('pointerdown', (e) => { e.preventDefault(); atEventTime(e, () => { pressArrow(+b.dataset.arrow); pressed('a' + b.dataset.arrow); }); }));
+
 const KEYS = {
+  ArrowUp: () => pressArrow(1), KeyW: () => pressArrow(1), ArrowDown: () => pressArrow(-1), KeyS: () => pressArrow(-1),
   ArrowLeft: () => setLane(lane - 1), KeyA: () => setLane(lane - 1),
   ArrowRight: () => setLane(lane + 1), KeyD: () => setLane(lane + 1),
   Digit1: () => setShape(0), Numpad1: () => setShape(0), KeyJ: () => setShape(0),

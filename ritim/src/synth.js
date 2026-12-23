@@ -186,6 +186,15 @@ export class Synth {
         o.frequency.exponentialRampToValueAtTime(hz(midi), t + 0.045);
       }
     }
+    if (note.arrow > 0) {       // yukarı ok: nota bir oktav yukarı sıçrar
+      const e = this.env(t, 0.26, 0.34, g), o = this.osc('triangle', hz(midi), t, 0.34, e);
+      o.frequency.exponentialRampToValueAtTime(hz(midi + 12), t + 0.06);
+      this.osc('sine', hz(midi + 24), t + 0.05, 0.2, this.env(t + 0.05, 0.1, 0.2, g));
+    } else if (note.arrow < 0) { // aşağı ok: tom gibi vurur
+      const o = this.osc('sine', 190, t, 0.32, this.env(t, 0.44, 0.32, g, 0.001));
+      o.frequency.exponentialRampToValueAtTime(62, t + 0.16);
+      this.hiss(t, 0.05, 0.2, 'bandpass', 900, g);
+    }
     if (level >= 3 && !long) {  // serinin üçüncü katı: üstten ikinci ses
       const up = note.chord.map((m) => { while (m < midi + 3) m += 12; return m; }).sort((a, b) => a - b)[0];
       this.osc('triangle', hz(up), t, 0.3, this.env(t, 0.2, 0.3, g));

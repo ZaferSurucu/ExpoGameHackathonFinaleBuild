@@ -15,3 +15,7 @@
 #perfect{transform-origin:left}
 @media(max-width:700px){#combo{top:104px;font-size:13px}#combo span{display:none}}
 @media(max-height:700px){#menu>div{gap:9px}#menu label{display:none}.new{font-size:14px}}
+#updown{display:none}
+.new kbd{padding:0 7px;font-size:14px}
+@media(pointer:coarse){#updown{position:absolute;left:8px;right:8px;bottom:90px;display:flex;justify-content:space-between;pointer-events:none}
+#updown button{pointer-events:auto;touch-action:none;min-height:64px;width:31%;font-size:22px;background:color-mix(in srgb,var(--bg) 78%,transparent)}}

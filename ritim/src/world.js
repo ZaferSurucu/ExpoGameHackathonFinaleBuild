@@ -21,7 +21,7 @@ export class World {
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.1, 260);
     this.quality = Math.min(devicePixelRatio || 1, 1.5);
     this.bit = Array.from({ length: BITS }, () => ({ life: 0, p: new THREE.Vector3(), v: new THREE.Vector3() }));
-    this.bitAt = 0; this.punch = 0; this.perfect = 0; this.shape = 0; this.x = 0; this.slow = this.seen = 0;
+    this.bitAt = 0; this.punch = 0; this.perfect = 0; this.hop = 0; this.hopDir = 0; this.shape = 0; this.x = 0; this.slow = this.seen = 0;
     addEventListener('resize', () => this.resize());
   }
 
@@ -45,6 +45,9 @@ export class World {
     // Kuyruk oyuncunun önünde biter: yakalanan kısmı kesilir.
     const front = [new THREE.Plane(new THREE.Vector3(0, 0, -1), 0)];
     this.tailMats = this.colors.map((c) => Object.assign(T.material(c), { clippingPlanes: front }));
+    this.arrows = [];
+    this.arrowGeo = [arrowShape(0.11), arrowShape(0)];
+    this.arrowMat = [0x120c18, 0xffffff].map((c) => new THREE.MeshBasicMaterial({ color: c, fog: false, side: THREE.DoubleSide }));
     this.shadowGeo = new THREE.CircleGeometry(0.95, 24).rotateX(-Math.PI / 2);
     this.shadowMat = new THREE.MeshBasicMaterial({ color: T.shadow ?? 0, transparent: true, opacity: 0.28, depthWrite: false });
     this.lineMat = T.outline ? new THREE.MeshBasicMaterial({ color: T.outline, side: THREE.BackSide }) : null;
@@ -89,6 +92,7 @@ export class World {
     this.root.traverse(drop);
     [...this.pool, ...this.ghosts].flat().forEach((m) => m.traverse(drop));
     this.tailMats.forEach((m) => m.dispose());
+    [...this.arrowGeo, ...this.arrowMat].forEach((m) => m.dispose());
     this.composer.passes.forEach((p) => p.dispose?.());
     this.composer.dispose();
   }
@@ -168,6 +172,15 @@ export class World {
       n.mesh.material.transparent = true;
     } else n.mesh = this.take(n.shape);
     this.root.add(n.mesh);
+    if (n.arrow) {
+      n.sign = this.arrows.pop();
+      if (!n.sign) {
+        n.sign = new THREE.Group();
+        this.arrowGeo.forEach((g, i) => { const m = new THREE.Mesh(g, this.arrowMat[i]); m.position.z = i * 0.03; n.sign.add(m); });
+      }
+      n.sign.rotation.z = n.arrow > 0 ? 0 : Math.PI;
+      this.root.add(n.sign);
+    }
     if (n.path.length || n.end > n.t) { n.tail = this.tail(n); this.root.add(n.tail); }
   }
   tail(n) {
@@ -186,11 +199,15 @@ export class World {
     this.root.remove(n.tail); n.tail.geometry.dispose(); n.tail = null;
   }
   free(note) {
+    if (note.sign) { this.root.remove(note.sign); this.arrows.push(note.sign); note.sign = null; }
     if (!note.mesh) return;
     this.root.remove(note.mesh);
     (note.ghost ? this.ghosts : this.pool)[note.shape].push(note.mesh);
     note.mesh = null;
   }
+  // Yukarı: zıpla. Aşağı: yere vur.
+  leap(dir) { this.hop = 1; this.hopDir = dir; }
+
   morphTo(i) {
     const { position, normal } = this.player.geometry.attributes;
     this.morph.from[0].set(position.array); this.morph.from[1].set(normal.array);
@@ -220,6 +237,11 @@ export class World {
     player.rotation.z = -dx * 0.13;
     this.punch *= Math.exp(-dt * 13);
     player.scale.set(1 + this.punch * 0.28, 1 - this.punch * 0.16, 1 + this.punch * 0.28);
+    this.hop = Math.max(0, this.hop - dt / 0.2);
+    const arc = Math.sin(this.hop * Math.PI);
+    player.position.y = 1.2 + arc * (this.hopDir > 0 ? 1.1 : -0.32);
+    if (this.hopDir < 0) player.scale.multiply(S.set(1 + arc * 0.4, 1 - arc * 0.45, 1 + arc * 0.4));
+    else player.scale.multiply(S.set(1 - arc * 0.1, 1 + arc * 0.18, 1 - arc * 0.1));
     halo.position.x = player.position.x; halo.scale.setScalar(1 + this.punch * 0.5 + this.perfect * 1.1);
     laneGlow.position.x += (x - laneGlow.position.x) * ease;
 
@@ -269,6 +291,11 @@ export class World {
       // Uzaktaki şekil biraz büyütülür ki yalnız rengi değil biçimi de okunsun.
       n.mesh.scale.setScalar(1 + far * 0.75);
       n.mesh.rotation.y = n.shape === 0 ? 0.35 * far : 0;
+      if (n.sign) {
+        const k = 1 + far * 0.75;
+        n.sign.position.set(n.mesh.position.x, n.mesh.position.y + 0.12, z + 1.02 * k);
+        n.sign.scale.setScalar(k * 0.9);
+      }
     }
     this.updateTheme?.(t, pulse, t * SPEED);
     this.camera.position.set(this.x * 0.22, 5.3, 8.2 - pulse * 0.18);
@@ -290,6 +317,10 @@ export class World {
 }
 
 const WHITE = new THREE.Color(0xffffff);
+// Yukarı bakan ok ve etrafındaki koyu kontur.
+const arrowShape = (o) => new THREE.ShapeGeometry(new THREE.Shape([
+  [0, 0.78 + o * 1.5], [0.66 + o * 1.7, 0.02 - o], [0.25 + o, 0.02 - o], [0.25 + o, -0.66 - o],
+  [-0.25 - o, -0.66 - o], [-0.25 - o, 0.02 - o], [-0.66 - o * 1.7, 0.02 - o]].map((p) => new THREE.Vector2(...p))));
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3();
 
 // Üç şekil aynı köşe sayısına sahip, bu yüzden biri diğerine akabiliyor.

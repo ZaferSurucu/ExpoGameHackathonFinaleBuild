@@ -188,20 +188,23 @@ const PLUS = [
     'r6 . p6 p4 . k4 k2 .',
     'r3 . r6 p6 . k8 . k3',
     'k4 - -0 - . r0 . p4',
-    'p9 . R9 . k5 k2 . p2',
+    'p9 . r7 . k7 k5 . p3',
     'p4 . k4 k6 . R9 . r6',
-    'k6 . p3 r3 . r6 k6 .',
+    'k6 . p8 . r6 . k4 .',
     'p0 - -4 - -7 - . r7',
-    'p7 . p2 k2 . R7 . p7',
+    'p7 . k9 . r4 . p7 p6',
     'p6 p4 . k4 r4 . r2 p2',
     'p1 . K3 . k6 - -8 .',
     'r7 r4 . k0 k4 . p4 r4',
     'r5 - -7 - . k7 . k2',
-    'k2 . r4 p4 . P6 . k9',
+    'k2 . r4 . k7 . r7 k9',
     'k8 . r6 . p3 - - .',
   ]),
   S('end', 'Bitiş', 'Am Am', ['k0 - -4 - -7 - - .', '. . . . . . . .']),
 ];
+
+// Oklu şekiller: melodi yükseliyorsa yukarı, alçalıyorsa aşağı. Bölüm başına sıklık.
+const ARROWS = { a3: 0.75, drop: 0.9, brk: 0.5, c: 0.9, build: 0.5, drop2: 0.9 };
 
 const toBars = (sections) => sections.flatMap((sec, si) => {
   const chords = sec.chords.split(' ');
@@ -221,14 +224,32 @@ SONGS.plus.mix = true;
 // İkinci turdan itibaren hayaletler şarkının her yerine yayılır ve turla birlikte artar.
 // Yeri her turda değişir, ama yanındaki notalara yakınsa ya da üst üste üçüncüyse konmaz.
 const ROOM = 0.28;
+// Notanın şarkıdaki yerine bağlı zar: aynı turda hep aynı sonuç, bölümden başlayınca da.
+const dice = (i, lap, salt) => { const h = Math.sin(i * 12.9898 + lap * 78.233 + salt) * 43758.5453; return h - Math.floor(h); };
 function scatterGhosts(notes, lap) {
   const chance = Math.min(0.4, 0.14 + lap * 0.08);
   notes.forEach((n, i) => {
     const before = notes[i - 1], after = notes[i + 1];
     if (n.end > n.t || !before || !after || n.t - before.end < ROOM || after.t - n.t < ROOM) return;
     if (before.ghost && notes[i - 2]?.ghost) { n.ghost = false; return; }
-    const h = Math.sin(i * 12.9898 + lap * 78.233) * 43758.5453;
-    if (h - Math.floor(h) < chance) n.ghost = true;
+    if (dice(n.key, lap, 0) < chance) n.ghost = true;
+  });
+}
+
+// Yukarı/aşağı, koridor değiştiren elle basılır. Bu yüzden ok yalnızca o elin
+// boş olduğu yere konur: komşu notayla aynı koridorda ya da arada koridor değiştirecek kadar vakit var.
+const roomy = (lanes, gap, beat) => lanes === 0 || gap >= beat * (Math.abs(lanes) === 1 ? 0.95 : 1.45);
+function placeArrows(notes, lap, beat) {
+  notes.forEach((n, i) => {
+    const before = notes[i - 1], after = notes[i + 1];
+    if (!before || !after || n.ghost || n.end > n.t) return;
+    const gap = n.t - before.end, room = after.t - n.t;
+    if (gap < ROOM || room < ROOM || (before.arrow && gap < beat * 1.4)) return;
+    if (!roomy(laneAt(before, before.end) - n.lane, gap, beat) || !roomy(after.lane - n.lane, room, beat)) return;
+    const chance = (ARROWS[n.sec] ?? 0) + (lap ? 0.25 : 0);
+    if ((n.sec === 'build' && !lap && n.first) || dice(n.key, lap, 5.7) >= chance) return;
+    const from = before.path.at(-1)?.midi ?? before.midi;
+    n.arrow = n.midi === from ? (n.down ? -1 : 1) : n.midi > from ? 1 : -1;
   });
 }
 
@@ -251,7 +272,7 @@ export function buildLap(all, lap, t0, fromBar = 0) {
         held.end = t + s16 * 2; held.ticks.push(t);
         if (cell.tone) held.path.push({ t, ...cell.tone });
       } else if (cell) {
-        note = { t, end: t, lane: cell.lane, midi: cell.midi, shape: (cell.shape + lap) % 3, path: [], ticks: [], ghost: cell.ghost };
+        note = { t, end: t, lane: cell.lane, midi: cell.midi, shape: (cell.shape + lap) % 3, path: [], ticks: [], ghost: cell.ghost, arrow: 0, key: all.indexOf(bar) * 8 + s / 2, sec: bar.sec.id, first: bar.si < 5, down: s % 8 === 0 };
         notes.push(note);
         held = note;
       }
@@ -259,7 +280,7 @@ export function buildLap(all, lap, t0, fromBar = 0) {
       steps.push({ t, s, s16, bar, note });
     }
   });
-  if (all.mix && lap) scatterGhosts(notes, lap);
+  if (all.mix) { if (lap) scatterGhosts(notes, lap); placeArrows(notes, lap, s16 * 4); }
   return { lap, t0, end: t0 + bars.length * bl, steps, notes, beats, fullStart: t0 - (all.length - bars.length) * bl };
 }
 
