@@ -98,7 +98,7 @@ function start(fromBar = 0) {
   state = 'play'; deadFor = 0; world.show(true);
   $('menu').hidden = $('paused').hidden = true; $('hud').hidden = false;
   say(''); setStreak(0); showLives();
-  if (PLUS) { $('perfect').textContent = ''; shownScore = 0; setGroove(0); paintRank(); $('rr').classList.remove('beaten'); }
+  if (PLUS) { $('perfect').textContent = ''; shownScore = 0; setGroove(0); paintRank(); $('mark').getAnimations().forEach((a) => a.cancel()); $('rr').classList.remove('beaten'); }
   showScore(); paintKeys(); schedule();
   document.activeElement?.blur();
 }
@@ -109,7 +109,7 @@ function newRun(t0, fromBar) {
 }
 // Menünün arkasında oyun sessizce kendi kendine oynar.
 function demo(fromBar = 6) {
-  dropRun(); run = newRun(0, fromBar); clock = 0; state = 'menu'; world.show(true); world.setRank(null, null);
+  dropRun(); run = newRun(0, fromBar); clock = 0; state = 'menu'; world.show(true); world.setRank(null);
 }
 function dropRun() {
   if (!run) return;
@@ -151,7 +151,7 @@ function schedule() {
     if (st.t > until) break;
     // Sekme takıldıysa geçmişte kalan sesleri üst üste yığma.
     const up = run.lift && !run.lift.heard && st.t >= run.lift.t - 1e-3;
-    if (up) { run.lift.heard = true; synth.lift(); }
+    if (up) { run.lift.heard = true; if (run.rank < TOP) synth.lift(); }
     if (st.t > ctx.currentTime - 0.05) synth.step(run.bus, st, run.level);
     if (up) synth.rise(run.bus, st.t, st.s16, run.rank + 1);
     run.step++;
@@ -188,7 +188,7 @@ function setStreak(v) {
   run.streak = v;
   const level = PLUS ? LAYERS.filter(([n]) => v >= n).length : 0;
   if (!PLUS) return;
-  if (level > run.level) say(`+ ${LAYERS[level - 1][1]}`, 900);
+  if (level > run.level) say(`+ ${LAYERS[level - 1][1]}`, 900, true);
   run.level = level;
   $('streak').textContent = `Seri ${v}`;
   [...$('layers').children].forEach((e, i) => e.classList.toggle('on', i < level));
@@ -251,7 +251,7 @@ function follow(n, dt) {
 }
 function keepBest() {
   if (PLUS && mode === 'hard' && !run.beaten && run.target > 0 && run.score > run.target) {
-    run.beaten = true; say('Yeni rekor!', 1200); world.wave(0xffc83d);
+    run.beaten = true; say('Yeni rekor!', 1200, true); world.wave(0xffc83d);
     $('rr').classList.add('beaten');
   }
   if (mode === 'hard' && run.score > best) { best = run.score; store.set(bestKey(), best); }
@@ -289,21 +289,24 @@ function miss(n, dropped) {
 const cap = (s) => s[0].toLocaleUpperCase('tr') + s.slice(1);
 
 /* ---------- puan ---------- */
-// Puan kademelerden geçer. Kademeye kalan yol, yolun iki yanındaki şeritte dolar. Dolunca
-// sıradaki ölçünün başında yol yeni renge döner ve bütün şarkı yarım ses yükselir.
+// Puan sınırları geçildikçe kademe atlanır. Sınır geçilince sıradaki ölçünün başında puan kısa süre
+// ekranda belirir, yol yeni renge döner ve bütün şarkı yarım ses yükselir.
 const RANKS = [['Uyanış', 200], ['Kıvılcım', 165], ['Işık', 95], ['Alev', 42], ['Yıldız', 18], ['Kuyruklu yıldız', 345], ['Nova', 305], ['Süpernova', 265]];
-const RANK_AT = [0, 1, 2.4, 4.2, 6.5, 9.5, 13.5, 18.5];
-const rankFloor = (i) => song.rank * RANK_AT[i];
+const TOP = RANKS.length - 1;
+const RANK_AT = [0, 3, 7, 12, 20, 28, 40, 56];        // song.rank / 3 ile çarpılır
+// Son kademeden sonra sınırlar eşit aralıkla sürer; renk döner, ton artık yükselmez.
+const rankFloor = (i) => (song.rank / 3) * (i <= TOP ? RANK_AT[i] : RANK_AT[TOP] + (i - TOP) * 20);
+const rankName = (i) => RANKS[Math.min(i, TOP)][0];
+const rankHue = (i) => RANKS[i <= TOP ? i : 1 + ((i - 1) % TOP)][1];
 // Koyu zeminli temada açık, açık zeminli temada koyu ton okunur.
 const lightInk = () => { const n = parseInt(world.theme.css.ink.slice(1), 16); return (n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 > 128; };
-const rankColor = (i) => `hsl(${RANKS[i][1]} 95% ${lightInk() ? 66 : 36}%)`;
+const rankColor = (i) => `hsl(${rankHue(i)} 95% ${lightInk() ? 66 : 36}%)`;
 let shownScore = 0;
 
 function gain(points) {
   run.score += points;
   if (!PLUS || state === 'menu') return;
-  world.kick = 1;
-  if (!run.lift && run.rank < RANKS.length - 1 && run.score >= rankFloor(run.rank + 1)) planRankUp();
+  if (!run.lift && run.score >= rankFloor(run.rank + 1)) planRankUp();
 }
 // Uzun nota çalarken ton değişmesin diye, içinden nota geçmeyen ilk ölçü başı seçilir.
 function planRankUp() {
@@ -320,29 +323,36 @@ function planRankUp() {
 }
 function rankUp() {
   run.lift = null; run.rank++;
-  paintRank(); world.levelUp(RANKS[run.rank][1]); say(`${RANKS[run.rank][0]}!`, 1100);
+  paintRank(); say(''); world.levelUp(rankHue(run.rank));
+  const box = $('mark');
+  box.firstElementChild.textContent = rankFloor(run.rank); box.lastElementChild.textContent = rankName(run.rank);
+  box.getAnimations().forEach((a) => a.cancel());
+  const still = { opacity: 1, scale: 1 };
+  box.animate([{ opacity: 0, scale: calm ? 1 : 1.5 }, { ...still, offset: 0.14 }, { ...still, offset: 0.75 }, { opacity: 0, scale: 1 }], { duration: 1300, easing: 'ease-out' });
   if (calm) return;
-  $('msg').animate([{ scale: 1.7 }, { scale: 1 }], { duration: 260, easing: 'ease-out' });
   $('l').animate([{ scale: 1.32 }, { scale: 0.96 }, { scale: 1 }], { duration: 420, easing: 'ease-out' });
 }
 function paintRank() {
   $('hud').style.setProperty('--rank', rankColor(run.rank));
-  $('rankName').textContent = RANKS[run.rank][0];
-  world.setRank(run.rank ? RANKS[run.rank][1] : null, RANKS[Math.min(run.rank + 1, RANKS.length - 1)][1]);
+  $('rankName').textContent = rankName(run.rank);
+  world.setRank(run.rank ? rankHue(run.rank) : null);
 }
 // Sayı hedefe doğru akarak artar, altındaki çubuk sonraki kademeye kalan yolu gösterir.
 function rollScore(dt) {
   if (!PLUS || !run) return;
   shownScore = Math.min(run.score, shownScore + Math.max(1, (run.score - shownScore) * Math.min(1, dt * 11)));
   $('score').textContent = Math.round(shownScore);
-  const a = rankFloor(run.rank), b = run.rank < RANKS.length - 1 ? rankFloor(run.rank + 1) : null;
-  world.fillTo = b ? Math.min(1, (run.score - a) / (b - a)) : 1;
-  $('rankFill').style.transform = `scaleX(${b ? Math.min(1, (shownScore - a) / (b - a)) : 1})`;
+  const a = rankFloor(run.rank), b = rankFloor(run.rank + 1);
+  $('rankFill').style.transform = `scaleX(${Math.max(0, Math.min(1, (shownScore - a) / (b - a)))})`;
 }
 
 /* ---------- arayüz ---------- */
 let sayTimer;
-function say(text, ms) {
+// Puan ekrandayken önemsiz (soft) yazılar beklemez, atlanır; hata yazısı ise puanın yerini alır.
+function say(text, ms, soft) {
+  const mark = $('mark')?.getAnimations() ?? [];
+  if (soft && mark.length) return;
+  if (text) mark.forEach((a) => a.cancel());
   clearTimeout(sayTimer); $('msg').textContent = text;
   if (ms) sayTimer = setTimeout(() => { $('msg').textContent = ''; }, ms);
 }

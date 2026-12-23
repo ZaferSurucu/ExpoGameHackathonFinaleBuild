@@ -20,6 +20,7 @@
   <div id="combo"><b id="lives" hidden></b><b id="streak">Seri 0</b><span id="layers"><i>Marakas</i><i>Arpej</i><i>İkinci ses</i><i>Koro</i></span><b id="perfect"></b><b id="groove"></b></div>
   <div class="num neon" id="rr"><span id="best">0</span><small id="bestLabel">Rekor</small></div>
   <button id="pauseBtn">Duraklat (Esc)</button>
+  <div id="mark" aria-hidden="true"><b></b><span></span></div>
   <div id="msg" class="neon" role="status"></div>
   <div id="updown"><button data-arrow="1" aria-label="Yukarı" tabindex="-1">▲</button><button data-arrow="-1" aria-label="Aşağı" tabindex="-1">▼</button></div>
   <div id="keys">
@@ -38,7 +39,7 @@
     <li><b>Oklu şekil</b> Alırken okun yönüne de bas: <kbd>↑</kbd> ya da <kbd>↓</kbd>.</li>
     <li><b>Hayalet</b> Şekil yaklaşınca görünmez olur, aklında tut.</li>
     <li><b>Duvar</b> Kenardayken panel gelince dışa bas, akor patlar. Kaçırmadıkça şarkıya el davulları eklenir.</li>
-    <li><b>Kademe</b> Yolun yanındaki ışık ufka kadar dolunca yol renk değiştirir, şarkı yükselir.</li>
+    <li><b>Kademe</b> Her puan sınırında puanın ekranda belirir, yol renk değiştirir, şarkı yükselir.</li>
     <li><b>Seri</b> Hatasız gittikçe şarkıya enstrüman eklenir.</li>
     <li><b>Tam vuruş</b> Tuşa tam vuruşta bas, iki kat puan al. Doğru şekildeysen aynı tuş da sayılır.</li>
   </ul>
