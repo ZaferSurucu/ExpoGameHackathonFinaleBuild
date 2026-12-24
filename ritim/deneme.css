@@ -34,3 +34,19 @@
 #mark b{font:inherit;font-weight:700;font-size:clamp(44px,9vh,72px)}
 #mark span{font-weight:600;font-size:18px;margin-top:4px}
 @media(max-width:700px){#mark{top:112px}#mark b{font-size:46px}}
+#msg{white-space:pre-line}
+#result{background:color-mix(in srgb,var(--bg) 84%,transparent)}
+#result>div{display:grid;gap:13px;width:min(400px,100%);text-align:center}
+#result h2{font-size:26px;font-weight:600}
+#medal{display:flex;align-items:center;justify-content:center;gap:22px}
+#grade{font-size:124px;line-height:1;text-shadow:none}
+#medal span{display:grid;text-align:left}
+#pct{font-size:50px;font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}
+#medal small{font-size:15px;color:var(--dim)}
+#result dl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0}
+#result dt{font-size:14px;color:var(--dim)}
+#result dd{margin:0;font-size:21px;font-weight:600;font-variant-numeric:tabular-nums}
+#result p{font-size:14px;color:var(--dim)}
+#result button{background:color-mix(in srgb,var(--bg) 60%,transparent)}
+#again{background:var(--accent)!important;border-color:var(--accent);color:var(--on);font-weight:600;font-size:20px;min-height:54px}
+#next span{display:block;font-size:14px;color:var(--dim);line-height:1.3}

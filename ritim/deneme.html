@@ -41,11 +41,11 @@
     <li><b>Duvar</b> Kenardayken panel gelince dışa bas, akor patlar. Kaçırmadıkça şarkıya el davulları eklenir.</li>
     <li><b>Kademe</b> Her puan sınırında puanın ekranda belirir, yol renk değiştirir, şarkı yükselir.</li>
     <li><b>Seri</b> Hatasız gittikçe şarkıya enstrüman eklenir.</li>
-    <li><b>Tam vuruş</b> Tuşa tam vuruşta bas, iki kat puan al. Doğru şekildeysen aynı tuş da sayılır.</li>
+    <li><b>Tam vuruş</b> Tuşa tam vuruşta bas, çınlasın ve iki kat puan al. Doğru şekildeysen aynı tuş da sayılır.</li>
   </ul>
   <div class="pair">
-    <button data-pick="easy" aria-pressed="false">Gün Işığı<span>Kolay, 110 BPM</span></button>
-    <button data-pick="plus" aria-pressed="false">Gece Koşusu<span>Zor, 150 BPM</span></button>
+    <button data-pick="easy" aria-pressed="false">Gün Işığı<span>Kolay, 110 BPM</span><span></span></button>
+    <button data-pick="plus" aria-pressed="false">Gece Koşusu<span>Zor, 150 BPM</span><span></span></button>
   </div>
   <div class="pair">
     <button id="hard" aria-pressed="true">Tek can<span>Bir hata, baştan</span></button>
@@ -62,6 +62,16 @@
   <h2 class="neon">Durdu</h2>
   <button id="resume">Devam et</button>
   <button id="quit">Menüye dön</button>
+</div></div>
+
+<div id="result" class="sheet" hidden role="dialog" aria-labelledby="resTitle"><div>
+  <h2 id="resTitle">Şarkı bitti</h2>
+  <div id="medal"><b id="grade" class="neon"></b><span><b id="pct"></b><small id="resNote"></small></span></div>
+  <dl><div><dt>Yakalanan</dt><dd id="resHit"></dd></div><div><dt>Tam vuruş</dt><dd id="resPerfect"></dd></div><div><dt>Puan</dt><dd id="resScore"></dd></div></dl>
+  <p>Yüzdenin 80'i yakaladığın şekillerden, 20'si tam vuruşlardan gelir.</p>
+  <button id="again">Tekrar oyna</button>
+  <button id="next">2. tura geç<span></span></button>
+  <button id="resMenu">Menüye dön</button>
 </div></div>
 
 <div id="fatal" class="sheet" hidden><p>Tarayıcın WebGL'i açamadı. Donanım hızlandırmayı açıp sayfayı yenile.</p></div>

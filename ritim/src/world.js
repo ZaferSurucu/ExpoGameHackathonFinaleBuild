@@ -124,7 +124,8 @@ export class World {
   }
 
   buildPasses(T) {
-    this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: T.id === 'tekbit' ? 0 : 4 }));
+    // MSAA yok: tümleşik ekran kartında kare süresinin çoğunu o alıyordu.
+    this.composer = new EffectComposer(this.renderer, new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType }));
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.bloom = T.bloom ? new UnrealBloomPass(new THREE.Vector2(256, 256), ...T.bloom) : null;
     if (this.bloom) this.composer.addPass(this.bloom);
@@ -361,11 +362,12 @@ export class World {
     this.composer.render();
   }
 
-  // Yavaş bilgisayarda önce çözünürlük, sonra parlama azalır.
+  // Yavaş bilgisayarda önce çözünürlük, sonra parlama azalır: 90 karenin %12'sinden çoğu
+  // 19 ms'yi aşarsa bir kademe düşer. 60 Hz ekranın 16,7 ms'lik kareleri yavaş sayılmaz.
   watchSpeed(raw) {
-    if (raw < 0.25) { this.seen++; if (raw > 0.0215) this.slow++; }
-    if (this.seen < 120) return;
-    if (this.slow > 70) {
+    if (raw < 0.25) { this.seen++; if (raw > 0.019) this.slow++; }
+    if (this.seen < 90) return;
+    if (this.slow > 90 * 0.12) {
       if (this.quality > 0.8) { this.quality = Math.max(0.75, this.quality - 0.35); this.stale = true; }
       else if (this.bloom) this.bloom.enabled = false;
     }

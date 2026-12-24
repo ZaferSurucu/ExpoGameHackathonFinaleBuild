@@ -94,6 +94,7 @@ function start(fromBar = 0) {
   dropRun();
   const t0 = ctx.currentTime + 0.15;
   run = newRun(t0, fromBar); run.bus = synth.createBus();
+  if (PLUS) { run.last = 0; run.full = fromBar <= 1; $('result').hidden = true; }
   clock = audioNow();
   state = 'play'; deadFor = 0; world.show(true);
   $('menu').hidden = $('paused').hidden = true; $('hud').hidden = false;
@@ -105,7 +106,7 @@ function start(fromBar = 0) {
 function newRun(t0, fromBar) {
   const first = buildLap(song, 0, t0, fromBar);
   first.beats.forEach((b, i) => { b.n = i; });
-  return { laps: [first], step: 0, stepLap: 0, live: [], spawn: 0, spawnLap: 0, score: 0, hit: 0, miss: 0, streak: 0, level: 0, perfect: 0, walls: 0, wallRow: 0, rank: 0, lift: null, target: best };
+  return { laps: [first], step: 0, stepLap: 0, live: [], spawn: 0, spawnLap: 0, score: 0, hit: 0, miss: 0, streak: 0, level: 0, perfect: 0, walls: 0, wallRow: 0, rank: 0, lift: null, target: best, last: Infinity, dropped: 0, from: { hit: 0, miss: 0, perfect: 0, dropped: 0 } };
 }
 // Menünün arkasında oyun sessizce kendi kendine oynar.
 function demo(fromBar = 6) {
@@ -146,6 +147,7 @@ function schedule() {
   trackLatency();
   const until = ctx.currentTime + LOOKAHEAD;
   for (;;) {
+    if (run.stepLap > run.last) break;
     const lap = lapAt(run.stepLap), st = lap.steps[run.step];
     if (!st) { run.stepLap++; run.step = 0; continue; }
     if (st.t > until) break;
@@ -154,6 +156,7 @@ function schedule() {
     if (up) { run.lift.heard = true; if (run.rank < TOP) synth.lift(); }
     if (st.t > ctx.currentTime - 0.05) synth.step(run.bus, st, run.level);
     if (up) synth.rise(run.bus, st.t, st.s16, run.rank + 1);
+    if (PLUS && isFinale(st)) synth.finale(run.bus, st.t, st.s16);
     run.step++;
   }
 }
@@ -176,7 +179,9 @@ function pressed(key) {
   lastPress[key] = now;
   if (spam) return;
   const n = run.live.find((x) => Math.abs(now - x.t) <= PERFECT && !x.perfect && !x.missed && (x.done || matches(x)));
-  if (n) { n.perfect = true; if (n.done) perfect(); }
+  if (!n) return;
+  n.perfect = true; synth.spark(run.bus, n.t, n.midi);
+  if (n.done) perfect();
 }
 function perfect() {
   run.perfect++; gain(10); world.perfect = 1;
@@ -222,6 +227,7 @@ function advance(dt) {
   }
 
   for (;;) {
+    if (run.spawnLap > run.last) break;
     const lap = lapAt(run.spawnLap), n = lap.notes[run.spawn];
     if (!n) { run.spawnLap++; run.spawn = 0; continue; }
     if (n.t - clock > song.approach) break;
@@ -268,7 +274,8 @@ function collect(n) {
 function miss(n, dropped) {
   n.done = n.missed = true;
   if (state === 'menu') return;
-  run.miss++; setStreak(0);
+  run.miss++; if (dropped) run.dropped++;
+  setStreak(0);
   if (n.gain) n.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.01);
   const why = dropped ? (n.shape !== shape ? 'Kuyruk bitmeden şekil değiştirdin' : 'Kuyruğun koridorundan çıktın')
     : n.ok ? `${n.arrow > 0 ? 'Yukarı' : 'Aşağı'} oka basman gerekiyordu`
@@ -284,9 +291,61 @@ function miss(n, dropped) {
   world.burst(world.x, shape, 60, true);
   world.show(false);
   world.reveal(n);
-  say(why);
+  say(PLUS ? `${why}\n${reached()}` : why);
 }
 const cap = (s) => s[0].toLocaleUpperCase('tr') + s.slice(1);
+
+/* ---------- şarkının sonu ---------- */
+// Şarkı bir turda biter. Yüzdenin 80'i yakalanan şekillerden, 20'si tam vuruşlardan gelir.
+const GRADES = [['S', 95, 45], ['A', 88, 150], ['B', 80, 200], ['C', 65, 280], ['D', 0, 0]];
+const isFinale = (st) => st.bar.sec.id === 'end' && st.bar.i === 1 && st.s === 0;
+const finaleTime = () => run.laps[run.last].steps.find(isFinale).t;
+const lapPart = (lap) => Math.max(0, Math.min(1, (clock - lap.fullStart) / (lap.end - lap.fullStart)));
+const counts = () => ({ hit: run.hit, miss: run.miss, perfect: run.perfect, dropped: run.dropped });
+function reached() {
+  const lap = run.laps[run.last], far = Math.floor(lapPart(lap) * 100), key = `far-${songId}`;
+  if (lap.lap) return `${lap.lap + 1}. tur, %${far}`;
+  const before = store.get(key, 0);
+  if (far > before) store.set(key, far);
+  return `%${far} tamamlandı${before && far > before ? ', en uzağa geldin' : ''}`;
+}
+function finish() {
+  state = 'end'; say(''); setGroove(0);
+  const lap = run.laps[run.last], a = run.from, total = lap.notes.length;
+  const caught = run.hit - a.hit - (run.dropped - a.dropped), perfects = run.perfect - a.perfect;
+  const pct = Math.floor((caught * 80 + perfects * 20) / total), [grade, , hue] = GRADES.find((g) => pct >= g[1]);
+  const key = `end-${songId}`, old = store.get(key, null), counted = mode === 'hard' && run.full;
+  if (counted) { store.set(`far-${songId}`, 100); if (!old || pct > old.pct) store.set(key, { pct, grade }); }
+  $('resTitle').textContent = lap.lap ? `${lap.lap + 1}. tur bitti` : 'Şarkı bitti';
+  $('grade').textContent = grade; $('grade').style.color = `hsl(${hue} 95% ${lightInk() ? 66 : 36}%)`;
+  $('pct').textContent = `%${pct}`;
+  $('resNote').textContent = !counted ? 'Antrenman, rekora sayılmaz' : old && pct > old.pct ? `Yeni en iyi, önceki %${old.pct}` : old ? `En iyi: ${old.grade}, %${old.pct}` : 'İlk bitirişin';
+  $('resHit').textContent = `${caught}/${total}`; $('resPerfect').textContent = `${perfects}/${total}`; $('resScore').textContent = run.score;
+  $('again').textContent = lap.lap ? 'Baştan oyna' : 'Tekrar oyna';
+  $('next').firstChild.textContent = `${lap.lap + 2}. tura geç`; $('next').lastChild.textContent = `${lapBpm(song, lap.lap + 1)} BPM, puanın devam eder`;
+  $('hud').hidden = true; $('result').hidden = false; $('result').scrollTop = 0;
+  if (!calm) $('grade').animate([{ opacity: 0, scale: 2.2 }, { opacity: 1, scale: 0.92, offset: 0.7 }, { scale: 1 }], { duration: 420, easing: 'ease-out' });
+  showEnds();
+}
+// Aynı puan, can ve seriyle bir sonraki, daha hızlı tura geçer.
+function nextLap() {
+  if (state !== 'end') return;
+  const p = run.laps[run.last], l = buildLap(song, p.lap + 1, ctx.currentTime + 0.15, 1), n0 = p.beats.at(-1).n + 1;
+  l.beats.forEach((b, k) => { b.n = n0 + k; });
+  run.live.forEach((n) => { world.free(n); world.dropTail(n); }); world.clearWalls();
+  Object.assign(run, { laps: [l], last: 0, step: 0, stepLap: 0, spawn: 0, spawnLap: 0, live: [], lift: null, full: true, from: counts() });
+  clock = audioNow(); state = 'play';
+  $('result').hidden = true; $('hud').hidden = false;
+  document.activeElement?.blur(); schedule();
+}
+const again = () => start(mode === 'easy' && section ? section : 1);
+// Menüdeki şarkı düğmelerinde en iyi sonuç görünür.
+function showEnds() {
+  document.querySelectorAll('[data-pick]').forEach((b) => {
+    const end = store.get(`end-${b.dataset.pick}`, null), far = store.get(`far-${b.dataset.pick}`, 0);
+    b.lastElementChild.textContent = end ? `En iyi: ${end.grade}, %${end.pct}` : far ? `En uzak: %${far}` : 'Henüz bitmedi';
+  });
+}
 
 /* ---------- puan ---------- */
 // Puan sınırları geçildikçe kademe atlanır. Sınır geçilince sıradaki ölçünün başında puan kısa süre
@@ -312,6 +371,7 @@ function gain(points) {
 function planRankUp() {
   const from = ctx.currentTime + LOOKAHEAD + 0.05;
   for (let i = run.stepLap; ; i++) {
+    if (i > run.last) { run.lift = { t: clock, heard: true }; return; }   // şarkı bitiyor, beklenecek ölçü kalmadı
     const { steps, notes } = lapAt(i);
     const st = steps.find((x) => x.s === 0 && x.t > from && !notes.some((n) => n.t < x.t - 1e-3 && n.end > x.t + 1e-3));
     if (!st) continue;
@@ -378,7 +438,7 @@ let shownWhere = '';
 function showProgress() {
   let lap = run.laps[0];
   for (const l of run.laps) if (clock >= l.t0) lap = l;
-  const f = Math.max(0, Math.min(1, (clock - lap.fullStart) / (lap.end - lap.fullStart)));
+  const f = lapPart(lap);
   $('bar').style.transform = `scaleX(${f})`;
   const bar = song.bars[Math.min(song.bars.length - 1, Math.floor(f * song.bars.length))];
   const where = `${bar.sec.name}${lap.lap ? `, ${lap.lap + 1}. tur, ${lapBpm(song, lap.lap)} BPM` : ''}`;
@@ -414,6 +474,7 @@ function resume() {
 }
 function toMenu() {
   ctx.resume(); demo();
+  if (PLUS) { $('result').hidden = true; showEnds(); }
   $('paused').hidden = $('hud').hidden = true; $('menu').hidden = false; say('');
 }
 // Antrenmanda istenen bölümden başlanır.
@@ -443,6 +504,7 @@ $('go').onclick = begin;
 $('resume').onclick = resume;
 $('quit').onclick = toMenu;
 $('pauseBtn').onclick = pause;
+if (PLUS) { $('again').onclick = again; $('next').onclick = nextLap; $('resMenu').onclick = toMenu; showEnds(); }
 $('hard').onclick = () => setMode('hard');
 $('easy').onclick = () => setMode('easy');
 $('offset').oninput = (e) => setOffset(+e.target.value);
@@ -468,11 +530,12 @@ addEventListener('keydown', (e) => {
     if (KEYS[e.code] || game.hold) return;
   }
   if (KEYS[e.code] && !(onControl && e.target.type === 'range')) { e.preventDefault(); atEventTime(e, () => { KEYS[e.code](); pressed(e.code); }); return; }
-  if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); state === 'pause' && !$('paused').hidden ? resume() : pause(); return; }
+  if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); if (state === 'end') toMenu(); else state === 'pause' && !$('paused').hidden ? resume() : pause(); return; }
   if ((e.code === 'Space' || e.code === 'Enter') && !onControl) {
     e.preventDefault();
     if (state === 'menu') begin();
     else if (state === 'dead') start(1);
+    else if (state === 'end') again();
     else if (state === 'pause') resume();
   }
 });
@@ -483,8 +546,10 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 function beatsNear(t) {
   const list = [];
   for (const l of run.laps) for (const b of l.beats) if (b.t > t - 0.3 && b.t < t + 3.2) list.push(b);
-  const gap = 60 / song.bpm, t0 = run.laps[0].t0;           // şarkıdan önceki boş tünel
+  const gap = 60 / song.bpm, t0 = run.laps[0].t0;           // şarkıdan önceki ve sonraki boş tünel
   for (let i = 1; t0 - i * gap > t - 0.3; i++) list.push({ t: t0 - i * gap, n: -i, sec: 'intro' });
+  const tail = run.laps[run.last];
+  if (tail) for (let i = 0, n = tail.beats.at(-1).n + 1; tail.end + i * gap < t + 3.2; i++) if (tail.end + i * gap > t - 0.3) list.push({ t: tail.end + i * gap, n: n + i, sec: 'end' });
   return list;
 }
 let prev = performance.now();
@@ -497,8 +562,9 @@ function frame(now) {
   world.watchSpeed(raw);
 }
 function tick(dt) {
-  if (state === 'dead') { deadFor += dt; if (deadFor > 1.15) start(1); }
-  else { advance(dt); if (state === 'play') { showProgress(); if (run.lift && clock >= run.lift.t) rankUp(); rollScore(dt); if (PLUS) checkWalls(); } }
+  if (state === 'end') clock += dt;
+  else if (state === 'dead') { deadFor += dt; if (deadFor > 1.15) start(1); }
+  else { advance(dt); if (state === 'play') { showProgress(); if (run.lift && clock >= run.lift.t) rankUp(); rollScore(dt); if (PLUS) { checkWalls(); if (clock >= finaleTime()) finish(); } } }
   if (PLUS) world.drawWalls(wallsNear(), clock);
   world.update(dt, lane);
   world.draw(clock, beatsNear(clock), run.live);

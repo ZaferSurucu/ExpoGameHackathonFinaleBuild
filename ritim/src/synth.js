@@ -251,6 +251,22 @@ export class Synth {
       this.osc('sine', hz(m), t, 0.22, e); this.osc('sine', hz(m) * 4, t, 0.05, this.env(t, 0.05, 0.05, bus.out, 0.001));
     }
   }
+  // Tam vuruş: notanın iki oktav üstünde kısa bir çıngırak. Erken basıldıysa notayla aynı ana denk gelir.
+  spark(bus, at, midi) {
+    const t = Math.max(this.ctx.currentTime, at);
+    this.hiss(t, 0.018, 0.3, 'highpass', 5000, bus.out);
+    this.osc('triangle', hz(midi + 12), t, 0.16, this.env(t, 0.2, 0.16, bus.lead, 0.001));
+    this.osc('sine', hz(midi + 24), t, 0.34, this.env(t, 0.17, 0.34, bus.lead, 0.001));
+  }
+  // Şarkının sonu: son akor ve yukarı tırmanan kapanış.
+  finale(bus, t, s16) {
+    this.kick(bus, t); this.crash(bus, t);
+    this.pad(bus, t, [this.chord[0] - 12, ...this.chord, this.chord[0] + 12], s16 * 14, 1.6, 2400);
+    for (let i = 0; i < 7; i++) {
+      const m = this.chord[i % 3] + 12 + 12 * Math.floor(i / 3), at = t + i * s16, d = i === 6 ? 1.4 : 0.35;
+      this.osc('triangle', hz(m), at, d, this.env(at, 0.19, d, bus.lead));
+    }
+  }
   // Yeni kademe: şarkı ölçü başında yarım ses yükselir, üstüne ritimde tırmanan bir dizi gelir.
   lift() { shift++; }
   rise(bus, t, s16, rank) {
